@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Figtree", system-ui, -apple-system, sans-serif;
+  --font-pixel: "Silkscreen", "IBM Plex Mono", monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-indigo-deep: #1B2358;
+  --color-indigo-mid: #27327A;
+  --color-cobalt-accent: #3B4CC0;
+  --color-canvas: #F4F5FB;
+  --color-surface: #FFFFFF;
+  --color-ink: #131313;
+  --color-ink-muted: #52566B;
+  --color-saffron: #E96C2F;
+  --color-saffron-hover: #D45B20;
+  --color-peach-soft: #FFF3EC;
+  --color-emerald-ok: #15803D;
+  --color-amber-warn: #B45309;
+  --color-crimson-miss: #B91C1C;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    overflow-x: hidden;
+  }
+
+  button, a, input, select, textarea {
+    font-family: inherit;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 3px solid var(--color-saffron);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .font-pixel {
+    font-family: "Silkscreen", "IBM Plex Mono", monospace;
+  }
+
+  /* Signature Neo-Brutalist Hard-Offset Card (matching Sarvam Year-End Hackathon) */
+  .neo-card {
+    background-color: var(--color-surface);
+    border: 2px solid var(--color-ink);
+    border-radius: 6px;
+    box-shadow: 4px 4px 0px var(--color-ink);
+    transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .neo-card-indigo {
+    background-color: var(--color-indigo-deep);
+    color: #FBFAFA;
+    border: 2px solid var(--color-ink);
+    border-radius: 6px;
+    box-shadow: 4px 4px 0px var(--color-ink);
+  }
+
+  .neo-card-interactive:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0px var(--color-ink);
+  }
+
+  .neo-card-interactive:active {
+    transform: translate(1px, 1px);
+    box-shadow: 2px 2px 0px var(--color-ink);
+  }
+
+  .neo-card-peach {
+    background-color: var(--color-peach-soft);
+    border: 2px solid var(--color-saffron);
+    border-radius: 6px;
+    box-shadow: 4px 4px 0px var(--color-saffron);
+  }
+
+  .neo-btn-primary {
+    background-color: var(--color-saffron);
+    color: var(--color-ink);
+    border: 2px solid var(--color-ink);
+    border-radius: 999px;
+    box-shadow: 3px 3px 0px var(--color-ink);
+    font-weight: 700;
+    transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
+  }
+
+  .neo-btn-primary:hover {
+    background-color: #F27B3F;
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0px var(--color-ink);
+  }
+
+  .neo-btn-primary:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0px var(--color-ink);
+  }
+
+  .neo-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: 2px 2px 0px var(--color-ink);
+  }
+
+  .neo-btn-secondary {
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    border: 2px solid var(--color-ink);
+    border-radius: 999px;
+    box-shadow: 3px 3px 0px var(--color-ink);
+    font-weight: 600;
+    transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
+  }
+
+  .neo-btn-secondary:hover {
+    background-color: #ECEFFA;
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0px var(--color-ink);
+  }
+
+  .neo-btn-secondary:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0px var(--color-ink);
+  }
+}
+
+/* Hero striped transition band echoing the hackathon site */
+.hero-stripe-band {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #243175 0px,
+    #243175 24px,
+    #32429A 24px,
+    #32429A 48px
+  );
+  border-top: 2px solid #131313;
+  border-bottom: 2px solid #131313;
+}
+
+/* Flashcard flip perspective */
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.transform-style-3d {
+  transform-style: preserve-3d;
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Subtle audio equalizer bar animation */
+@keyframes bar-bounce {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+.audio-bar {
+  transform-origin: bottom;
+  animation: bar-bounce 760ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .audio-bar {
+    animation: none;
+    transform: scaleY(0.6);
+  }
+  .neo-card,
+  .neo-btn-primary,
+  .neo-btn-secondary,
+  .transform-style-3d {
+    transition: none;
+  }
+}

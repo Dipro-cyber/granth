@@ -1,0 +1,85 @@
+import type { LanguageCode } from '../types';
+import { SUPPORTED_LANGUAGES } from '../types';
+import { cacheAudioBlob, getCachedAudioBlob } from './offlineDb';
+
+export function makeAudioCacheKey(chapterId: string, language: LanguageCode): string {
+  return `tts:${chapterId}:${language}`;
+}
+
+export function base64ToBlob(base64: string, mimeType: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
+export async function fetchAndCacheBulbulAudio(params: {
+  chapterId: string;
+  language: LanguageCode;
+  text: string;
+  pace?: number;
+}): Promise<{ blob: Blob; engine: 'bulbul-v3' | 'cached' } | null> {
+  const cacheKey = makeAudioCacheKey(params.chapterId, params.language);
+  const cached = await getCachedAudioBlob(cacheKey);
+  if (cached) {
+    return { blob: cached, engine: 'cached' };
+  }
+
+  try {
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: params.text,
+        language: params.language,
+        pace: params.pace ?? 1.0,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      engine?: string;
+      audioBase64?: string;
+      mimeType?: string;
+      fallback?: boolean;
+    };
+    if (data.fallback || !data.audioBase64) return null;
+
+    const blob = base64ToBlob(data.audioBase64, data.mimeType || 'audio/wav');
+    await cacheAudioBlob(cacheKey, blob);
+    return { blob, engine: 'bulbul-v3' };
+  } catch {
+    return null;
+  }
+}
+
+export function speakWithBrowserTTS(params: {
+  text: string;
+  language: LanguageCode;
+  rate: number;
+  onStart?: () => void;
+  onEnd?: () => void;
+}): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return false;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(params.text);
+  const langMeta = SUPPORTED_LANGUAGES.find((l) => l.code === params.language);
+  utterance.lang = langMeta?.speechLang ?? 'en-IN';
+  utterance.rate = params.rate;
+
+  utterance.onstart = () => params.onStart?.();
+  utterance.onend = () => params.onEnd?.();
+  utterance.onerror = () => params.onEnd?.();
+
+  window.speechSynthesis.speak(utterance);
+  return true;
+}
+
+export function stopBrowserTTS(): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+}

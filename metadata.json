@@ -1,0 +1,6 @@
+{
+  "name": "Granth",
+  "description": "Offline-first vernacular book companion and Feynman retention dojo powered by Sarvam AI (Document AI, Sarvam 105B, Mayura Translate, Bulbul TTS, Saaras STT, and Sarvam Prism).",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
