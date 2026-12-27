@@ -157,8 +157,11 @@ const STOP_WORDS = new Set([
   'will', 'they', 'them', 'their', 'what', 'when', 'where', 'which', 'while',
   'into', 'more', 'most', 'some', 'such', 'than', 'then', 'there', 'these',
   'those', 'very', 'also', 'only', 'just', 'like', 'even', 'been', 'were',
-  'because', 'through', 'every', 'other', 'would', 'could', 'should', 'make',
-  'made', 'over', 'after', 'before', 'between', 'under', 'each', 'many',
+  'because', 'through', 'every', 'other', 'another', 'would', 'could', 'should',
+  'make', 'made', 'over', 'after', 'before', 'between', 'under', 'each', 'many',
+  'people', 'does', 'doing', 'being', 'still', 'next', 'first', 'second', 'third',
+  'immediately', 'significantly', 'remains', 'stuck', 'original', 'thinking',
+  'worse', 'better', 'faster', 'builds', 'rare', 'long', 'follow', 'using',
 ]);
 
 /**

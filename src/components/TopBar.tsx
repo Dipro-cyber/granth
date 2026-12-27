@@ -8,24 +8,24 @@ interface TopBarProps {
 
 export function TopBar({ activeView, dueCount, onNavigate }: TopBarProps) {
   const navItems: Array<{ id: ActiveView; label: string }> = [
-    { id: 'library', label: 'Library' },
+    { id: 'library', label: 'Studio' },
     { id: 'reader', label: 'Dojo' },
     { id: 'flashcards', label: dueCount > 0 ? `Cards (${dueCount})` : 'Cards' },
-    { id: 'ingest', label: 'Ingest' },
+    { id: 'ingest', label: 'Import' },
   ];
 
   return (
-    <header className="sticky top-0 z-40 border-b-2 border-ink bg-indigo-deep text-[#FBFAFA]">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6">
+    <header className="sticky top-0 z-40 border-b border-line bg-paper/90 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-8 sm:px-6">
         <button
           type="button"
           onClick={() => onNavigate('library')}
-          className="text-xl font-bold tracking-tight text-[#FBFAFA] whitespace-nowrap shrink-0 cursor-pointer hover:text-saffron transition-colors"
+          className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink whitespace-nowrap shrink-0 cursor-pointer hover:text-saffron transition-colors"
         >
           Granth
         </button>
 
-        <nav className="flex items-center gap-1 sm:gap-3" aria-label="Primary navigation">
+        <nav className="flex items-center gap-0.5 rounded-full border border-line bg-stone-soft/80 p-0.5 sm:gap-1 sm:p-1" aria-label="Primary navigation">
           {navItems.map((item) => {
             const isActive = activeView === item.id;
             return (
@@ -34,10 +34,10 @@ export function TopBar({ activeView, dueCount, onNavigate }: TopBarProps) {
                 type="button"
                 onClick={() => onNavigate(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`rounded-full px-2.5 py-1 text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5 sm:py-1.5 sm:text-sm ${
                   isActive
-                    ? 'bg-white/15 text-[#FBFAFA] border border-white/25'
-                    : 'text-[#D7DAF2] hover:text-white hover:bg-white/10'
+                    ? 'bg-surface text-ink border border-ink/15 shadow-xs font-semibold'
+                    : 'text-ink-muted hover:text-ink border border-transparent'
                 }`}
               >
                 {item.label}
@@ -49,7 +49,7 @@ export function TopBar({ activeView, dueCount, onNavigate }: TopBarProps) {
         <button
           type="button"
           onClick={() => onNavigate('ingest')}
-          className="neo-btn-primary hidden sm:inline-flex items-center justify-center px-5 py-2 text-sm whitespace-nowrap shrink-0 cursor-pointer"
+          className="studio-btn-primary hidden sm:inline-flex items-center justify-center px-5 py-2 text-sm whitespace-nowrap shrink-0 cursor-pointer"
         >
           Add chapter
         </button>

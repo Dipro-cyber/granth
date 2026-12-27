@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   Languages,
   Loader2,
@@ -7,10 +8,11 @@ import {
   Pause,
   Play,
   Plus,
+  Sparkles,
   Square,
   Volume2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchAndCacheBulbulAudio,
   speakWithBrowserTTS,
@@ -25,6 +27,7 @@ import type {
   LanguageCode,
 } from '../types';
 import { SUPPORTED_LANGUAGES } from '../types';
+import { LiveRecallRing } from './LiveRecallRing';
 
 interface SpeechRecognitionInstance {
   continuous: boolean;
@@ -48,6 +51,14 @@ interface ReaderDojoViewProps {
   onAddMissedConceptsToCards: (chapter: Chapter, terms: string[]) => void;
 }
 
+function normalizeMatch(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function ReaderDojoView({
   chapter,
   attempts,
@@ -64,13 +75,15 @@ export function ReaderDojoView({
   const [selectedLang, setSelectedLang] = useState<LanguageCode>(initialLang);
   const [isTranslating, setIsTranslating] = useState(false);
 
-  // Audio playback state
+  // Audio playback & karaoke state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const [audioEngineLabel, setAudioEngineLabel] = useState<string>('');
   const [playbackRate, setPlaybackRate] = useState(1.0);
+  const [activeSentenceIdx, setActiveSentenceIdx] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
+  const karaokeTimerRef = useRef<number | null>(null);
 
   // Dojo recording & scoring state
   const [transcript, setTranscript] = useState('');
@@ -95,6 +108,35 @@ export function ReaderDojoView({
     chapter.translations['en-IN'] ??
     Object.values(chapter.translations)[0]!;
 
+  const sentences = useMemo(() => {
+    const raw = activeTranslation?.audioScript ?? activeTranslation?.summary ?? '';
+    return raw
+      .split(/(?<=[.!?।])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [activeTranslation?.audioScript, activeTranslation?.summary]);
+
+  // Live concept checklist detection as the user types or dictates
+  const liveCoveredTerms = useMemo(() => {
+    const clean = normalizeMatch(transcript);
+    const hitSet = new Set<string>();
+    if (!clean) return hitSet;
+    for (const concept of chapter.keyConcepts) {
+      const termsToCheck = [concept.term, ...concept.keywords]
+        .map((t) => normalizeMatch(t))
+        .filter(Boolean);
+      const hit = termsToCheck.some((kw) =>
+        kw.includes(' ') ? clean.includes(kw) : kw.length >= 3 && clean.includes(kw)
+      );
+      if (hit) hitSet.add(concept.term);
+    }
+    return hitSet;
+  }, [transcript, chapter.keyConcepts]);
+
+  const liveCoveragePct = Math.round(
+    (liveCoveredTerms.size / Math.max(1, chapter.keyConcepts.length)) * 100
+  );
+
   useEffect(() => {
     setLatestResult(attempts[0]?.result ?? null);
   }, [chapter.id, attempts]);
@@ -106,7 +148,15 @@ export function ReaderDojoView({
     };
   }, []);
 
+  const clearKaraokeTimer = () => {
+    if (karaokeTimerRef.current !== null) {
+      window.clearInterval(karaokeTimerRef.current);
+      karaokeTimerRef.current = null;
+    }
+  };
+
   const stopAllAudio = () => {
+    clearKaraokeTimer();
     stopBrowserTTS();
     if (audioRef.current) {
       audioRef.current.pause();
@@ -137,9 +187,25 @@ export function ReaderDojoView({
     setIsRecording(false);
   };
 
+  const startKaraokeProgression = (startIdx: number, durationMsPerSentence: number) => {
+    clearKaraokeTimer();
+    setActiveSentenceIdx(startIdx);
+    if (sentences.length <= 1) return;
+    karaokeTimerRef.current = window.setInterval(() => {
+      setActiveSentenceIdx((prev) => {
+        if (prev >= sentences.length - 1) {
+          clearKaraokeTimer();
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, durationMsPerSentence);
+  };
+
   const handleLanguageChange = async (lang: LanguageCode) => {
     stopAllAudio();
     setSelectedLang(lang);
+    setActiveSentenceIdx(0);
     setAudioEngineLabel('');
     if (chapter.translations[lang] || !isOnline) return;
 
@@ -185,22 +251,32 @@ export function ReaderDojoView({
     }
   };
 
-  const handleToggleAudio = async () => {
-    if (isPlaying) {
+  const handleToggleAudio = async (fromSentenceIdx?: number) => {
+    if (isPlaying && fromSentenceIdx === undefined) {
       stopAllAudio();
       return;
     }
+
+    stopAllAudio();
+    const startIdx = fromSentenceIdx ?? 0;
+    const scriptToRead =
+      fromSentenceIdx !== undefined
+        ? sentences.slice(fromSentenceIdx).join(' ')
+        : activeTranslation.audioScript;
 
     setIsLoadingAudio(true);
     setAudioEngineLabel('');
 
     try {
-      const bulbul = await fetchAndCacheBulbulAudio({
-        chapterId: chapter.id,
-        language: selectedLang,
-        text: activeTranslation.audioScript,
-        pace: playbackRate,
-      });
+      const bulbul =
+        fromSentenceIdx === undefined
+          ? await fetchAndCacheBulbulAudio({
+              chapterId: chapter.id,
+              language: selectedLang,
+              text: activeTranslation.audioScript,
+              pace: playbackRate,
+            })
+          : null;
 
       if (bulbul) {
         onMarkAudioCached(chapter.id, selectedLang);
@@ -208,8 +284,21 @@ export function ReaderDojoView({
         audioUrlRef.current = url;
         const audio = new Audio(url);
         audio.playbackRate = playbackRate;
-        audio.onended = () => setIsPlaying(false);
-        audio.onerror = () => setIsPlaying(false);
+        audio.onloadedmetadata = () => {
+          const totalMs = Number.isFinite(audio.duration)
+            ? (audio.duration * 1000) / Math.max(0.5, playbackRate)
+            : sentences.length * 3200;
+          const perSentence = Math.max(1600, totalMs / Math.max(1, sentences.length));
+          startKaraokeProgression(startIdx, perSentence);
+        };
+        audio.onended = () => {
+          clearKaraokeTimer();
+          setIsPlaying(false);
+        };
+        audio.onerror = () => {
+          clearKaraokeTimer();
+          setIsPlaying(false);
+        };
         audioRef.current = audio;
         setAudioEngineLabel(
           bulbul.engine === 'cached' ? 'Cached Bulbul audio' : 'Sarvam Bulbul TTS'
@@ -220,15 +309,19 @@ export function ReaderDojoView({
       }
 
       const started = speakWithBrowserTTS({
-        text: activeTranslation.audioScript,
+        text: scriptToRead,
         language: selectedLang,
         rate: playbackRate,
         onStart: () => setIsPlaying(true),
-        onEnd: () => setIsPlaying(false),
+        onEnd: () => {
+          clearKaraokeTimer();
+          setIsPlaying(false);
+        },
       });
       if (started) {
         setAudioEngineLabel('Offline device voice');
         setIsPlaying(true);
+        startKaraokeProgression(startIdx, Math.max(2000, Math.round(3200 / playbackRate)));
       } else {
         setAudioEngineLabel('Audio playback unavailable in this browser');
       }
@@ -250,7 +343,6 @@ export function ReaderDojoView({
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
 
-    // Prefer MediaRecorder + Sarvam Saaras STT when online; pair with browser live dictation
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance;
       webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -303,7 +395,7 @@ export function ReaderDojoView({
         setIsRecording(true);
         return;
       } catch {
-        // Fall through to SpeechRecognition if mic denied or unavailable
+        // Fall through to SpeechRecognition
       }
     }
 
@@ -396,6 +488,12 @@ export function ReaderDojoView({
   };
 
   const isCachedAudio = chapter.offlineCachedAudioLangs.includes(selectedLang);
+  const audioProgressPct =
+    sentences.length > 1
+      ? Math.round(((activeSentenceIdx + 1) / sentences.length) * 100)
+      : 100;
+  const ringPct = Math.min(100, Math.round((elapsedSeconds / 60) * 100));
+  const timerLabel = `${Math.min(60, elapsedSeconds)}s`;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
@@ -403,22 +501,22 @@ export function ReaderDojoView({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-deep hover:text-saffron cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Library</span>
+          <span>Back to Studio</span>
         </button>
 
         <div className="flex items-center gap-2 text-xs text-ink-muted">
-          <Languages className="h-4 w-4 text-indigo-deep" aria-hidden="true" />
-          <label htmlFor="reader-lang-select" className="font-medium text-ink">
+          <Languages className="h-4 w-4 text-saffron" aria-hidden="true" />
+          <label htmlFor="reader-lang-select" className="font-semibold text-ink">
             Language
           </label>
           <select
             id="reader-lang-select"
             value={selectedLang}
             onChange={(e) => void handleLanguageChange(e.target.value as LanguageCode)}
-            className="rounded-[6px] border-2 border-ink bg-white px-2.5 py-1.5 text-xs font-semibold text-ink"
+            className="rounded-full border-[1.5px] border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
           >
             {SUPPORTED_LANGUAGES.map((l) => (
               <option key={l.code} value={l.code}>
@@ -435,17 +533,17 @@ export function ReaderDojoView({
           {chapter.bookTitle} · {chapter.author} · {chapter.readingMinutes} min read
           {chapter.translations[selectedLang] ? '' : ' · showing English base'}
         </p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight text-ink">
+        <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
           {chapter.chapterTitle}
         </h1>
       </div>
 
-      {/* Two-zone Reader + Retention Dojo workspace */}
+      {/* Two-zone Reader + Live Feynman Dojo */}
       <div className="mt-7 grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
-        {/* LEFT (7 cols): Vernacular Audio Brief & Anchor Concepts */}
+        {/* LEFT (7 cols): Interactive Karaoke Audio Brief & Takeaways */}
         <div className="space-y-6 lg:col-span-7">
-          {/* Audio player card */}
-          <section className="neo-card-indigo p-5">
+          {/* Audio Brief Studio Card */}
+          <section className="studio-card overflow-hidden p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <button
@@ -453,7 +551,7 @@ export function ReaderDojoView({
                   onClick={() => void handleToggleAudio()}
                   disabled={isLoadingAudio}
                   aria-label={isPlaying ? 'Pause audio brief' : 'Play audio brief'}
-                  className="neo-btn-primary flex h-12 w-12 items-center justify-center rounded-full shrink-0 cursor-pointer"
+                  className="studio-btn-primary flex h-12 w-12 items-center justify-center rounded-full shrink-0 cursor-pointer"
                 >
                   {isLoadingAudio ? (
                     <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
@@ -464,10 +562,10 @@ export function ReaderDojoView({
                   )}
                 </button>
                 <div>
-                  <h2 className="text-base font-bold text-[#FBFAFA]">
-                    Audio Summary ({SUPPORTED_LANGUAGES.find((l) => l.code === selectedLang)?.label})
+                  <h2 className="text-base font-bold text-ink">
+                    Audio Brief ({SUPPORTED_LANGUAGES.find((l) => l.code === selectedLang)?.label})
                   </h2>
-                  <p className="text-xs text-[#C8CEEC]">
+                  <p className="text-xs text-ink-muted">
                     {audioEngineLabel ||
                       (isCachedAudio
                         ? 'Cached on device for offline playback'
@@ -477,13 +575,14 @@ export function ReaderDojoView({
               </div>
 
               <div className="flex items-center gap-3">
-                {/* Equalizer animation */}
-                <div className="flex h-6 items-end gap-1" aria-hidden="true">
+                <div className="flex h-6 items-center gap-0.5" aria-hidden="true">
                   {[0, 120, 240, 80, 180].map((delay, idx) => (
                     <span
                       key={idx}
-                      className={`w-1.5 rounded-sm bg-saffron ${isPlaying ? 'audio-bar' : 'h-2 opacity-50'}`}
-                      style={isPlaying ? { height: '24px', animationDelay: `${delay}ms` } : undefined}
+                      className={`w-1 rounded-full bg-saffron ${
+                        isPlaying ? 'audio-wave-bar h-5' : 'h-2 opacity-35'
+                      }`}
+                      style={isPlaying ? { animationDelay: `${delay}ms` } : undefined}
                     />
                   ))}
                 </div>
@@ -498,7 +597,7 @@ export function ReaderDojoView({
                     setPlaybackRate(rate);
                     if (audioRef.current) audioRef.current.playbackRate = rate;
                   }}
-                  className="rounded-md border border-white/30 bg-[#121633] px-2 py-1 font-mono text-xs text-white tabular-nums"
+                  className="rounded-full border border-line bg-stone-soft px-2.5 py-1 font-mono text-xs font-semibold text-ink tabular-nums"
                 >
                   <option value={0.85}>0.85x</option>
                   <option value={1}>1.0x</option>
@@ -507,14 +606,51 @@ export function ReaderDojoView({
                 </select>
               </div>
             </div>
+
+            {/* Scrubber bar */}
+            <div className="mt-5 flex items-center gap-3">
+              <div className="h-2 flex-1 overflow-hidden rounded-full border border-line bg-stone-soft">
+                <div
+                  className="h-full rounded-full bg-saffron transition-all duration-300"
+                  style={{ width: `${audioProgressPct}%` }}
+                />
+              </div>
+              <span className="font-mono text-xs font-medium text-ink-muted tabular-nums">
+                {activeSentenceIdx + 1}/{Math.max(1, sentences.length)}
+              </span>
+            </div>
+
+            {/* Clickable karaoke sentences */}
+            <div className="mt-4 space-y-1.5 rounded-xl border border-line bg-[#FCFBFA] p-3">
+              <p className="px-2 pb-1 text-[11px] font-medium text-ink-subtle">
+                Click any sentence to highlight or jump audio playback
+              </p>
+              {sentences.map((sentence, idx) => {
+                const active = idx === activeSentenceIdx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => void handleToggleAudio(idx)}
+                    className={`block w-full rounded-lg px-3 py-2 text-left text-sm leading-relaxed transition-all cursor-pointer ${
+                      active
+                        ? 'bg-saffron-soft font-medium text-ink ring-1 ring-saffron/35'
+                        : 'text-ink-muted hover:bg-stone-soft/80 hover:text-ink'
+                    }`}
+                  >
+                    {sentence}
+                  </button>
+                );
+              })}
+            </div>
           </section>
 
-          {/* Summary & Takeaways */}
-          <section className="neo-card p-6">
+          {/* Core Summary & Key Takeaways */}
+          <section className="studio-card-soft p-6">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-ink">Core Summary</h2>
+              <h2 className="font-display text-xl font-semibold text-ink">Core Summary</h2>
               {isTranslating && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-deep">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-cobalt">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   Translating with Mayura…
                 </span>
@@ -537,20 +673,34 @@ export function ReaderDojoView({
             </ul>
           </section>
 
-          {/* Key Anchor Concepts */}
+          {/* Anchor Concepts */}
           <section>
-            <h2 className="text-lg font-bold text-ink">Anchor Concepts Tested</h2>
-            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-ink">Anchor Concepts</h2>
+              <span className="font-mono text-xs text-ink-muted tabular-nums">
+                {liveCoveredTerms.size}/{chapter.keyConcepts.length} spotted in draft
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               {chapter.keyConcepts.map((c) => {
-                const covered = latestResult?.coveredConcepts.includes(c.term);
+                const liveHit = liveCoveredTerms.has(c.term);
+                const scoredHit = latestResult?.coveredConcepts.includes(c.term);
+                const highlighted = liveHit || scoredHit;
                 return (
-                  <div key={c.id} className="neo-card p-4">
+                  <div
+                    key={c.id}
+                    className={`rounded-xl border-[1.5px] p-4 transition-all ${
+                      highlighted
+                        ? 'border-sage bg-sage-soft/60'
+                        : 'border-line bg-surface'
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-ink">{c.term}</h3>
-                      {covered && (
+                      {highlighted && (
                         <CheckCircle2
-                          className="h-4 w-4 text-emerald-ok shrink-0"
-                          aria-label="Covered in latest recap"
+                          className="h-4 w-4 text-sage shrink-0"
+                          aria-label={liveHit ? 'Detected in your draft' : 'Covered in latest recap'}
                         />
                       )}
                     </div>
@@ -564,39 +714,75 @@ export function ReaderDojoView({
           </section>
         </div>
 
-        {/* RIGHT (5 cols): 60-Second Feynman Retention Dojo & Prism Probability Breakdown */}
+        {/* RIGHT (5 cols): Live 60s Feynman Dojo & Prism Spectrum */}
         <aside className="space-y-6 lg:col-span-5">
-          <section className="neo-card-peach p-6">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-ink">60-Second Feynman Dojo</h2>
-              <span className="font-mono text-xs font-semibold text-ink tabular-nums">
-                {String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:
-                {String(elapsedSeconds % 60).padStart(2, '0')}
-              </span>
+          <section className="studio-card p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-ink">
+                  60-Second Feynman Dojo
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Teach it back aloud or in writing
+                </p>
+              </div>
+              <LiveRecallRing
+                percent={ringPct}
+                size={52}
+                strokeWidth={5}
+                label={timerLabel}
+                colorClass={isRecording ? 'stroke-crimson' : 'stroke-saffron'}
+              />
             </div>
 
-            <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+            <p className="mt-4 rounded-xl border border-line bg-stone-soft/70 p-3.5 text-sm leading-relaxed text-ink">
               {activeTranslation.feynmanPrompt}
             </p>
+
+            {/* Real-time concept checklist chips */}
+            <div className="mt-4">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-ink-muted">
+                <span>Live concept detector</span>
+                <span className="font-mono tabular-nums text-ink">{liveCoveragePct}%</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {chapter.keyConcepts.map((c) => {
+                  const hit = liveCoveredTerms.has(c.term);
+                  return (
+                    <span
+                      key={c.id}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
+                        hit
+                          ? 'border-sage bg-sage-soft text-sage'
+                          : 'border-line bg-paper text-ink-muted'
+                      }`}
+                    >
+                      {hit && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                      <span>{c.term}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => void handleToggleRecording()}
-                className={`inline-flex items-center gap-2 rounded-full border-2 border-ink px-4 py-2 text-sm font-bold shadow-[2px_2px_0px_#131313] cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 rounded-full border-[1.5px] border-ink px-4 py-2 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   isRecording
-                    ? 'bg-crimson-miss text-white'
-                    : 'bg-white text-ink hover:bg-canvas'
+                    ? 'bg-crimson text-white shadow-[0_2px_0_0_#18181B]'
+                    : 'bg-surface text-ink shadow-[0_2px_0_0_#18181B] hover:bg-stone-soft'
                 }`}
               >
                 {isRecording ? (
                   <>
-                    <Square className="h-4 w-4" aria-hidden="true" />
+                    <Square className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Stop recording</span>
                   </>
                 ) : (
                   <>
-                    <Mic className="h-4 w-4" aria-hidden="true" />
+                    <Mic className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Record recap</span>
                   </>
                 )}
@@ -614,14 +800,15 @@ export function ReaderDojoView({
                   setTranscriptEngine('typed');
                   setDojoError('');
                 }}
-                className="text-xs font-semibold text-indigo-deep underline underline-offset-4 hover:text-saffron cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-saffron hover:underline cursor-pointer"
               >
-                Try sample answer
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Try sample answer</span>
               </button>
             </div>
 
             {isTranscribing && (
-              <p className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-indigo-deep">
+              <p className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-cobalt">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                 Transcribing speech with Saaras…
               </p>
@@ -640,12 +827,12 @@ export function ReaderDojoView({
                   setTranscriptEngine('typed');
                 }}
                 placeholder="Explain the chapter like you are teaching a friend…"
-                className="mt-1.5 w-full rounded-[6px] border-2 border-ink bg-white p-3 text-sm leading-relaxed text-ink placeholder:text-ink-muted/60"
+                className="mt-1.5 w-full rounded-xl border-[1.5px] border-line bg-[#FCFBFA] p-3 text-sm leading-relaxed text-ink placeholder:text-ink-subtle focus:border-ink focus:bg-surface"
               />
             </div>
 
             {dojoError && (
-              <p role="alert" className="mt-3 text-xs font-semibold text-crimson-miss">
+              <p role="alert" className="mt-3 text-xs font-semibold text-crimson">
                 {dojoError}
               </p>
             )}
@@ -654,7 +841,7 @@ export function ReaderDojoView({
               type="button"
               onClick={() => void handleScoreRecap()}
               disabled={isScoring}
-              className="neo-btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 py-2.5 text-sm cursor-pointer"
+              className="studio-btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 py-2.5 text-sm cursor-pointer"
             >
               {isScoring ? (
                 <>
@@ -672,7 +859,7 @@ export function ReaderDojoView({
 
           {/* Calibrated Probability Score Card (Sarvam Prism shape) */}
           {latestResult && (
-            <section className="neo-card p-6" aria-live="polite">
+            <section className="studio-card-soft p-6" aria-live="polite">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium text-ink-muted">
@@ -680,13 +867,15 @@ export function ReaderDojoView({
                       ? 'Sarvam Prism decision rubric'
                       : 'Local offline rubric · queued for Prism'}
                   </p>
-                  <h3 className="mt-1 text-xl font-bold text-ink">
+                  <h3 className="mt-1 font-display text-2xl font-semibold text-ink">
                     {latestResult.verdict}
                   </h3>
                 </div>
-                <div className="rounded-[6px] border-2 border-ink bg-indigo-deep px-3 py-1.5 font-pixel text-lg text-[#FF9B62] tabular-nums shadow-[2px_2px_0px_#131313]">
-                  {latestResult.overallScore}%
-                </div>
+                <LiveRecallRing
+                  percent={latestResult.overallScore}
+                  size={56}
+                  strokeWidth={6}
+                />
               </div>
 
               {/* Verdict Probabilities */}
@@ -695,10 +884,10 @@ export function ReaderDojoView({
                   const pct = Math.round(p.probability * 100);
                   const barColor =
                     p.label === 'Ready to teach'
-                      ? 'bg-emerald-ok'
+                      ? 'bg-sage'
                       : p.label === 'Partial recall'
-                      ? 'bg-saffron'
-                      : 'bg-crimson-miss';
+                      ? 'bg-amber-warm'
+                      : 'bg-crimson';
                   return (
                     <div key={p.label}>
                       <div className="flex items-center justify-between text-xs font-medium">
@@ -707,8 +896,11 @@ export function ReaderDojoView({
                           {pct}%
                         </span>
                       </div>
-                      <div className="mt-1 h-2.5 w-full overflow-hidden rounded-[3px] border border-ink bg-canvas">
-                        <div className={`h-full ${barColor}`} style={{ width: `${Math.max(2, pct)}%` }} />
+                      <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-stone-soft">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                          style={{ width: `${Math.max(2, pct)}%` }}
+                        />
                       </div>
                     </div>
                   );
@@ -716,12 +908,12 @@ export function ReaderDojoView({
               </div>
 
               {/* Dimension Breakdown */}
-              <div className="mt-6 space-y-3 border-t border-ink/10 pt-4">
+              <div className="mt-6 space-y-3 border-t border-line pt-4">
                 {latestResult.dimensions.map((d) => (
                   <div key={d.dimension} className="text-xs">
                     <div className="flex items-center justify-between font-semibold text-ink">
                       <span>{d.dimension}</span>
-                      <span className="font-mono tabular-nums">
+                      <span className="font-mono tabular-nums text-ink-muted">
                         {d.score}/100 · p={d.confidence.toFixed(2)}
                       </span>
                     </div>
@@ -730,7 +922,7 @@ export function ReaderDojoView({
                 ))}
               </div>
 
-              <p className="mt-5 rounded-[6px] border border-ink/20 bg-canvas p-3 text-xs leading-relaxed text-ink">
+              <p className="mt-5 rounded-xl border border-line bg-paper p-3.5 text-xs leading-relaxed text-ink">
                 {latestResult.coachingNote}
               </p>
 
@@ -742,7 +934,7 @@ export function ReaderDojoView({
                       onAddMissedConceptsToCards(chapter, latestResult.missedConcepts);
                       setCardsAddedBanner(true);
                     }}
-                    className="neo-btn-secondary inline-flex w-full items-center justify-center gap-1.5 py-2 text-xs cursor-pointer"
+                    className="studio-btn-secondary inline-flex w-full items-center justify-center gap-1.5 py-2 text-xs cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
@@ -751,7 +943,7 @@ export function ReaderDojoView({
                     </span>
                   </button>
                   {cardsAddedBanner && (
-                    <p className="mt-2 text-center text-xs font-medium text-emerald-ok">
+                    <p className="mt-2 text-center text-xs font-medium text-sage">
                       Added to your SM-2 flashcard queue.
                     </p>
                   )}
@@ -762,9 +954,9 @@ export function ReaderDojoView({
 
           {/* Recent recap history */}
           {attempts.length > 0 && (
-            <section className="neo-card p-5">
+            <section className="studio-card-soft p-5">
               <h3 className="text-sm font-bold text-ink">Recent Recaps</h3>
-              <ul className="mt-3 divide-y divide-ink/10">
+              <ul className="mt-3 divide-y divide-line">
                 {attempts.slice(0, 4).map((att) => (
                   <li key={att.id} className="flex items-center justify-between py-2.5 text-xs">
                     <span className="truncate pr-3 text-ink-muted">

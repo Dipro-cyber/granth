@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FlashcardsView } from './components/FlashcardsView';
-import { HeroSection } from './components/HeroSection';
+import { InteractiveStudioHero } from './components/InteractiveStudioHero';
 import { IngestView } from './components/IngestView';
 import { LibraryView } from './components/LibraryView';
 import { ReaderDojoView } from './components/ReaderDojoView';
@@ -141,11 +141,6 @@ export default function App() {
     () => computeStudyStreak(state.activityTimestamps),
     [state.activityTimestamps]
   );
-  const avgMastery = useMemo(() => {
-    if (state.chapters.length === 0) return 0;
-    const sum = state.chapters.reduce((acc, c) => acc + c.bestMastery, 0);
-    return Math.round(sum / state.chapters.length);
-  }, [state.chapters]);
 
   const handleOpenChapter = (chapterId: string) => {
     setSelectedChapterId(chapterId);
@@ -303,14 +298,14 @@ export default function App() {
 
   if (!hydrated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-ink">
-        <p className="font-pixel text-sm">Loading Granth…</p>
+      <div className="flex min-h-screen items-center justify-center bg-paper text-ink">
+        <p className="font-display text-lg font-medium">Loading Granth…</p>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas text-ink">
+    <div className="flex min-h-screen flex-col bg-paper text-ink">
       <TopBar
         activeView={activeView}
         dueCount={dueCount}
@@ -324,15 +319,13 @@ export default function App() {
       <main className="flex-1">
         {activeView === 'library' && (
           <>
-            <HeroSection
+            <InteractiveStudioHero
+              chapters={state.chapters}
+              flashcards={state.flashcards}
               streakDays={streakDays}
-              chaptersCount={state.chapters.length}
               dueCardsCount={dueCount}
-              avgMastery={avgMastery}
-              onStartDojo={() => {
-                if (activeChapter) handleOpenChapter(activeChapter.id);
-              }}
-              onAddChapter={() => setActiveView('ingest')}
+              onOpenDojo={handleOpenChapter}
+              onGoIngest={() => setActiveView('ingest')}
             />
             <LibraryView
               chapters={state.chapters}
@@ -380,15 +373,15 @@ export default function App() {
         )}
       </main>
 
-      <footer className="mt-12 border-t-2 border-ink bg-indigo-deep text-[#D7DAF2]">
+      <footer className="mt-12 border-t border-line bg-stone-soft/60 text-ink-muted">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 py-8 text-xs sm:flex-row sm:items-center sm:px-6">
           <div>
-            <span className="text-base font-bold text-[#FBFAFA]">Granth</span>
-            <p className="mt-1 text-[#B6BBE0]">
+            <span className="font-display text-lg font-semibold text-ink">Granth</span>
+            <p className="mt-1 text-ink-muted">
               Resolution 01: Read More Books · Built for the Sarvam Year-End Hackathon
             </p>
           </div>
-          <p className="text-[#B6BBE0]">
+          <p className="text-ink-subtle">
             Offline-first PWA · All data stored privately on your device
           </p>
         </div>
@@ -398,7 +391,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-5 z-50 max-w-sm rounded-[6px] border-2 border-ink bg-saffron px-4 py-2.5 text-xs font-bold text-ink shadow-[3px_3px_0px_#131313]"
+          className="fixed bottom-5 left-5 z-50 max-w-sm rounded-xl border-[1.5px] border-ink bg-ink px-4 py-2.5 text-xs font-semibold text-white shadow-[0_3px_0_0_rgba(234,88,12,0.95)]"
         >
           {notice}
         </div>
