@@ -189,3 +189,45 @@ export function buildCoworkStudyPlan(params: {
     createdAt: new Date().toISOString(),
   };
 }
+
+/**
+ * Generates an MCP / Composio-compatible tool manifest so Indus Cowork agents
+ * can query Granth's reading queue and retention tasks.
+ */
+export function buildCoworkMcpManifest(baseUrl: string) {
+  const safeBase = baseUrl.replace(/\/+$/, '');
+  return {
+    schema_version: '1.0',
+    name: 'granth-reading-cowork',
+    platform: 'indus-cowork',
+    connector_provider: 'composio',
+    description:
+      'Connects Granth vernacular book retention workflows to Indus Cowork agents (Calendar, Notes, Gmail digest).',
+    endpoints: {
+      handoff: `${safeBase}/api/cowork/handoff`,
+      summarize: `${safeBase}/api/chapter/summarize`,
+      voice_tutor: `${safeBase}/api/voice-agents/session`,
+    },
+    tools: [
+      {
+        name: 'export_reading_retention_plan',
+        description: 'Packages missed book concepts and SM-2 intervals into Cowork action items.',
+        method: 'POST',
+        path: '/api/cowork/handoff',
+      },
+      {
+        name: 'create_chapter_study_pack',
+        description: 'Generates vernacular summaries, concepts, and flashcards using Sarvam 105B.',
+        method: 'POST',
+        path: '/api/chapter/summarize',
+      },
+      {
+        name: 'start_samvaad_voice_tutor',
+        description: 'Creates a 3-turn Socratic voice drill for active recall.',
+        method: 'POST',
+        path: '/api/voice-agents/session',
+      },
+    ],
+  };
+}
+

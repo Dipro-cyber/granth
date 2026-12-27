@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildCoworkMcpManifest,
   buildCoworkStudyPlan,
   buildSocraticHintLocally,
   buildSrtPreview,
@@ -63,4 +64,12 @@ test('buildCoworkStudyPlan packages action items and connectors', () => {
   assert.equal(plan.product, 'indus-cowork');
   assert.equal(plan.actionItems.length, 3);
   assert.ok(plan.connectors.includes('calendar'));
+});
+
+test('buildCoworkMcpManifest returns Composio-ready tool descriptors', () => {
+  const manifest = buildCoworkMcpManifest('https://example.com/');
+  assert.equal(manifest.platform, 'indus-cowork');
+  assert.equal(manifest.connector_provider, 'composio');
+  assert.equal(manifest.endpoints.handoff, 'https://example.com/api/cowork/handoff');
+  assert.equal(manifest.tools.length, 3);
 });

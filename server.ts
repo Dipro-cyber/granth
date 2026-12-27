@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evaluateRecapOffline } from './src/lib/offlineRubric';
 import {
+  buildCoworkMcpManifest,
   buildCoworkStudyPlan,
   buildSocraticHintLocally,
   buildSrtPreview,
@@ -89,7 +90,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
         dictate: configured,
         voiceAgents: configured,
         contentStudio: configured,
-        cowork: Boolean(process.env.SARVAM_COWORK_WEBHOOK_URL?.trim()),
+        cowork: true,
       },
     },
   });
@@ -379,11 +380,13 @@ app.post('/api/content-studio/export', async (req: Request, res: Response) => {
     text: scriptText,
     language: sourceLanguage,
     targetLanguages: targetLanguages.length > 0 ? targetLanguages : ['hi-IN', 'ta-IN', 'bn-IN'],
+    voiceId: asTrimmedString(req.body?.voiceId, 120) || undefined,
   });
 
   res.json({
     product: 'content-studio',
     model: 'bulbul:v4-flash',
+    endpoint: studio.endpoint,
     chapterId,
     bookTitle,
     chapterTitle,
@@ -441,6 +444,13 @@ app.post('/api/cowork/handoff', async (req: Request, res: Response) => {
 
   const delivery = await dispatchCoworkWebhook(payload);
   res.json({ ...payload, ...delivery });
+});
+
+// Indus Cowork / Composio MCP tool manifest
+app.get('/api/cowork/mcp.json', (req: Request, res: Response) => {
+  const configuredAppUrl = (process.env.APP_URL || '').trim();
+  const baseUrl = configuredAppUrl || `${req.protocol}://${req.get('host')}`;
+  res.json(buildCoworkMcpManifest(baseUrl));
 });
 
 async function startServer() {

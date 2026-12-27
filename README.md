@@ -13,12 +13,12 @@ All Sarvam API calls run securely through server-side Express proxy routes (`/ap
 - **Token Factory (`/v2/chat/completions`)** — `/api/token-factory/hint` powers open-weight Socratic hints (`sarvam-105b`, `deepseek`, `gemma-3-27b-it`).
 - **Mayura / Sarvam Translate (`mayura:v1`)** — `/api/translate` translates summaries, takeaways, and prompts across **10 official Indian languages** (`hi-IN`, `ta-IN`, `te-IN`, `kn-IN`, `bn-IN`, `mr-IN`, `gu-IN`, `ml-IN`, `pa-IN`, `or-IN`) plus English and code-mixed Hinglish.
 - **Bulbul (`bulbul:v3`)** — `/api/tts` synthesizes natural Indian-language audio cached in IndexedDB for offline playback.
-- **Content Studio (`bulbul:v4-flash`)** — `/api/content-studio/export` builds multi-language narration/dubbing bundles with SRT subtitle cues.
+- **Content Studio (`POST /voices/clone` & `bulbul:v4-flash`)** — `/api/content-studio/export` supports instant voice cloning narration and builds multi-language dubbing bundles with SRT subtitle cues.
 - **Saaras (`saaras:v3`)** — `/api/stt` transcribes spoken Feynman recaps.
 - **Dictate (`/v2/dictate`)** — `/api/dictate` strips filler words, restores chapter vocabulary casing, and polishes punctuation.
 - **Voice Agents (Samvaad)** — `/api/voice-agents/session` runs a 3-turn spoken Socratic recall drill with optional live analytics.
 - **Sarvam Prism (`sarvam-prism` Decisions API)** — `/api/dojo/score` evaluates learner recaps with calibrated probability distributions (*Ready to teach*, *Partial recall*, *Needs review*).
-- **Cowork (Indus Cowork)** — `/api/cowork/handoff` exports or dispatches agent-ready study plans for Calendar, Notes, and Gmail digest connectors.
+- **Cowork (Indus Cowork + Composio MCP)** — `/api/cowork/handoff` exports or dispatches agent-ready study plans (Calendar, Notes, Gmail digest), with live tool manifest at `/api/cowork/mcp.json`.
 
 ## Supported Indian Languages (10 + English & Hinglish)
 

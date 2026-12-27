@@ -479,19 +479,47 @@ export async function generateHintWithTokenFactory(params: {
 }
 
 /**
- * Content Studio (Bulbul v4 Flash narration/dubbing bundle) — Dispatches optional
- * studio TTS/dubbing job when configured and always returns a ready-to-dub manifest.
+ * Content Studio (Instant Voice Cloning /voices/clone & Dubbing pipeline) — Calls
+ * POST /voices/clone when a saved voice_id is provided, otherwise synthesizes a
+ * studio narration preview with bulbul:v4-flash and returns an SRT dubbing bundle.
  */
 export async function submitContentStudioJob(params: {
   text: string;
   language: LanguageCode;
   targetLanguages: LanguageCode[];
-}): Promise<{ jobId?: string; audioBase64?: string; engine: 'content-studio' | 'offline-studio' }> {
+  voiceId?: string;
+}): Promise<{ jobId?: string; audioBase64?: string; endpoint: string; engine: 'content-studio' | 'offline-studio' }> {
+  const voiceId = (params.voiceId || process.env.SARVAM_CONTENT_STUDIO_VOICE_ID || '').trim();
   if (!isSarvamConfigured()) {
-    return { engine: 'offline-studio' };
+    return { endpoint: '/voices/clone', engine: 'offline-studio' };
   }
 
   try {
+    if (voiceId) {
+      const cloneRes = await fetch(`${getBaseUrl()}/voices/clone`, {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          voice_id: voiceId,
+          text: params.text.slice(0, 1200),
+          language_code: toSarvamLangCode(params.language),
+        }),
+      });
+      if (cloneRes.ok) {
+        const cloneData = (await cloneRes.json()) as {
+          audio?: string;
+          audios?: string[];
+          request_id?: string;
+        };
+        return {
+          jobId: cloneData.request_id,
+          audioBase64: cloneData.audio || cloneData.audios?.[0],
+          endpoint: '/voices/clone',
+          engine: 'content-studio',
+        };
+      }
+    }
+
     const res = await fetch(`${getBaseUrl()}/text-to-speech`, {
       method: 'POST',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -503,15 +531,16 @@ export async function submitContentStudioJob(params: {
         enable_preprocessing: true,
       }),
     });
-    if (!res.ok) return { engine: 'offline-studio' };
+    if (!res.ok) return { endpoint: '/voices/clone', engine: 'offline-studio' };
     const data = (await res.json()) as { audios?: string[]; request_id?: string };
     return {
       jobId: data.request_id,
       audioBase64: data.audios?.[0],
+      endpoint: '/voices/clone',
       engine: 'content-studio',
     };
   } catch {
-    return { engine: 'offline-studio' };
+    return { endpoint: '/voices/clone', engine: 'offline-studio' };
   }
 }
 
