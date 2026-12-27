@@ -42,6 +42,8 @@ const LANGUAGE_TO_BCP47: Record<LanguageCode, string> = {
   'mr-IN': 'mr-IN',
   'gu-IN': 'gu-IN',
   'ml-IN': 'ml-IN',
+  'pa-IN': 'pa-IN',
+  'or-IN': 'or-IN',
 };
 
 export function toSarvamLangCode(lang: string): string {

@@ -8,7 +8,9 @@ export type LanguageCode =
   | 'bn-IN'
   | 'mr-IN'
   | 'gu-IN'
-  | 'ml-IN';
+  | 'ml-IN'
+  | 'pa-IN'
+  | 'or-IN';
 
 export interface LanguageOption {
   code: LanguageCode;
@@ -29,6 +31,8 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: 'mr-IN', label: 'Marathi', nativeLabel: 'मराठी', speechLang: 'mr-IN', sarvamTarget: 'mr-IN' },
   { code: 'gu-IN', label: 'Gujarati', nativeLabel: 'ગુજરાતી', speechLang: 'gu-IN', sarvamTarget: 'gu-IN' },
   { code: 'ml-IN', label: 'Malayalam', nativeLabel: 'മലയാളം', speechLang: 'ml-IN', sarvamTarget: 'ml-IN' },
+  { code: 'pa-IN', label: 'Punjabi', nativeLabel: 'ਪੰਜਾਬੀ', speechLang: 'pa-IN', sarvamTarget: 'pa-IN' },
+  { code: 'or-IN', label: 'Odia', nativeLabel: 'ଓଡ଼ିଆ', speechLang: 'or-IN', sarvamTarget: 'or-IN' },
 ];
 
 export type ReviewRating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
