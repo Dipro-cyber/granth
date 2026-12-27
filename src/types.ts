@@ -116,7 +116,7 @@ export interface DojoAttempt {
   language: LanguageCode;
   transcript: string;
   inputMode: 'voice' | 'text';
-  transcriptEngine: 'saaras' | 'browser-stt' | 'typed';
+  transcriptEngine: 'saaras' | 'dictate' | 'browser-stt' | 'typed';
   durationSeconds: number;
   result: DojoScoreResult;
   needsPrismSync: boolean;
@@ -139,6 +139,11 @@ export interface SarvamCapabilities {
     bulbulTts: boolean;
     saarasStt: boolean;
     sarvamPrism: boolean;
+    tokenFactory: boolean;
+    dictate: boolean;
+    voiceAgents: boolean;
+    contentStudio: boolean;
+    cowork: boolean;
   };
 }
 

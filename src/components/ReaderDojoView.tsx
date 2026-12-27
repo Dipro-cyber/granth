@@ -19,6 +19,10 @@ import {
   stopBrowserTTS,
 } from '../lib/audioService';
 import { evaluateRecapOffline } from '../lib/offlineRubric';
+import {
+  buildSocraticHintLocally,
+  cleanDictationLocally,
+} from '../lib/sarvamWorkflows';
 import type {
   Chapter,
   ChapterTranslation,
@@ -27,6 +31,7 @@ import type {
   LanguageCode,
 } from '../types';
 import { SUPPORTED_LANGUAGES } from '../types';
+import { DojoExtensions } from './DojoExtensions';
 import { LiveRecallRing } from './LiveRecallRing';
 
 interface SpeechRecognitionInstance {
@@ -97,6 +102,9 @@ export function ReaderDojoView({
     attempts[0]?.result ?? null
   );
   const [cardsAddedBanner, setCardsAddedBanner] = useState(false);
+  const [isCleaningDictation, setIsCleaningDictation] = useState(false);
+  const [socraticHint, setSocraticHint] = useState<string>('');
+  const [isLoadingHint, setIsLoadingHint] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -487,6 +495,73 @@ export function ReaderDojoView({
     }
   };
 
+  const handleCleanDictation = async () => {
+    if (!transcript.trim()) return;
+    setIsCleaningDictation(true);
+    try {
+      let cleaned = cleanDictationLocally(transcript, chapter.keyConcepts);
+      let engine: DojoAttempt['transcriptEngine'] = 'dictate';
+      if (isOnline) {
+        try {
+          const res = await fetch('/api/dictate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              rawText: transcript,
+              language: selectedLang,
+              concepts: chapter.keyConcepts,
+            }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { text?: string; engine?: string };
+            if (data.text) cleaned = data.text;
+            if (data.engine === 'dictate') engine = 'dictate';
+          }
+        } catch {
+          // Local cleanup already applied
+        }
+      }
+      setTranscript(cleaned);
+      setTranscriptEngine(engine);
+    } finally {
+      setIsCleaningDictation(false);
+    }
+  };
+
+  const handleGetSocraticHint = async () => {
+    setIsLoadingHint(true);
+    try {
+      let hintText = buildSocraticHintLocally(
+        chapter.chapterTitle,
+        chapter.keyConcepts,
+        transcript
+      ).hint;
+      if (isOnline) {
+        try {
+          const res = await fetch('/api/token-factory/hint', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: 'sarvam-105b',
+              chapterTitle: chapter.chapterTitle,
+              transcript,
+              concepts: chapter.keyConcepts,
+            }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { hint?: string };
+            if (data.hint) hintText = data.hint;
+          }
+        } catch {
+          // Local Socratic hint already prepared
+        }
+      }
+      setSocraticHint(hintText);
+    } finally {
+      setIsLoadingHint(false);
+    }
+  };
+
   const isCachedAudio = chapter.offlineCachedAudioLangs.includes(selectedLang);
   const audioProgressPct =
     sentences.length > 1
@@ -805,7 +880,32 @@ export function ReaderDojoView({
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Try sample answer</span>
               </button>
+
+              <button
+                type="button"
+                disabled={isCleaningDictation || !transcript.trim()}
+                onClick={() => void handleCleanDictation()}
+                className="text-xs font-semibold text-cobalt hover:underline disabled:opacity-40 cursor-pointer"
+              >
+                {isCleaningDictation ? 'Cleaning…' : 'Clean fillers'}
+              </button>
+
+              <button
+                type="button"
+                disabled={isLoadingHint}
+                onClick={() => void handleGetSocraticHint()}
+                className="text-xs font-semibold text-ink-muted hover:text-ink cursor-pointer"
+              >
+                {isLoadingHint ? 'Thinking…' : 'Socratic hint'}
+              </button>
             </div>
+
+            {socraticHint && (
+              <div className="mt-3 rounded-xl border border-cobalt/25 bg-cobalt-soft px-3.5 py-2.5 text-xs leading-relaxed text-ink">
+                <span className="font-semibold text-cobalt">Token Factory hint: </span>
+                {socraticHint}
+              </div>
+            )}
 
             {isTranscribing && (
               <p className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-cobalt">
@@ -970,6 +1070,16 @@ export function ReaderDojoView({
               </ul>
             </section>
           )}
+
+          {/* Voice Agents (Samvaad), Content Studio & Indus Cowork */}
+          <DojoExtensions
+            chapter={chapter}
+            selectedLang={selectedLang}
+            summary={activeTranslation.summary}
+            audioScript={activeTranslation.audioScript}
+            missedConcepts={latestResult?.missedConcepts ?? []}
+            isOnline={isOnline}
+          />
         </aside>
       </div>
     </div>

@@ -5,11 +5,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evaluateRecapOffline } from './src/lib/offlineRubric';
 import {
+  buildCoworkStudyPlan,
+  buildSocraticHintLocally,
+  buildSrtPreview,
+  buildVoiceAgentTurns,
+  cleanDictationLocally,
+} from './src/lib/sarvamWorkflows';
+import {
+  dispatchCoworkWebhook,
+  fetchVoiceAgentConfig,
+  generateHintWithTokenFactory,
   isSarvamConfigured,
   parseDocumentWithSarvamVision,
   scoreRecapWithSarvamPrism,
+  submitContentStudioJob,
   summarizeWithSarvam105B,
   synthesizeWithBulbul,
+  transcribeWithDictate,
   transcribeWithSaaras,
   translateWithMayura,
 } from './src/server/sarvamClient';
@@ -29,6 +41,8 @@ const ALLOWED_LANGS = new Set<LanguageCode>([
   'mr-IN',
   'gu-IN',
   'ml-IN',
+  'pa-IN',
+  'or-IN',
 ]);
 
 const ALLOWED_UPLOAD_MIMES = new Set([
@@ -71,6 +85,11 @@ app.get('/api/health', (_req: Request, res: Response) => {
         bulbulTts: configured,
         saarasStt: configured,
         sarvamPrism: configured,
+        tokenFactory: configured,
+        dictate: configured,
+        voiceAgents: configured,
+        contentStudio: configured,
+        cowork: Boolean(process.env.SARVAM_COWORK_WEBHOOK_URL?.trim()),
       },
     },
   });
@@ -269,6 +288,159 @@ app.post('/api/dojo/score', async (req: Request, res: Response) => {
 
   const offlineResult = evaluateRecapOffline(transcript, concepts);
   res.json(offlineResult);
+});
+
+// Dictate API (/v2/dictate): clean spoken recaps with filler removal + custom vocabulary
+app.post('/api/dictate', async (req: Request, res: Response) => {
+  const rawText = asTrimmedString(req.body?.rawText, 4000);
+  const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64 : '';
+  const mimeType = asTrimmedString(req.body?.mimeType, 100) || 'audio/webm';
+  const language = asLanguage(req.body?.language);
+  const rawConcepts = Array.isArray(req.body?.concepts) ? req.body.concepts : [];
+  const concepts: KeyConcept[] = rawConcepts.slice(0, 12).map((c: unknown, i: number) => {
+    const obj = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+    return {
+      id: asTrimmedString(obj.id, 60) || `c-${i}`,
+      term: asTrimmedString(obj.term, 100),
+      explanation: asTrimmedString(obj.explanation, 300),
+      keywords: [],
+    };
+  }).filter((c: KeyConcept) => c.term.length > 0);
+
+  if (audioBase64 && audioBase64.length <= 8_000_000) {
+    const buffer = Buffer.from(audioBase64, 'base64');
+    const dictated = await transcribeWithDictate({
+      audioBuffer: buffer,
+      mimeType,
+      language,
+      vocabulary: concepts.map((c) => c.term),
+    });
+    if (dictated) {
+      res.json(dictated);
+      return;
+    }
+  }
+
+  if (!rawText) {
+    res.status(400).json({ error: 'Provide spoken audio or draft transcript text to clean.' });
+    return;
+  }
+
+  res.json({
+    engine: 'dictate-local-fallback',
+    text: cleanDictationLocally(rawText, concepts),
+  });
+});
+
+// Token Factory (/v2/chat/completions): open-weight model Socratic hint generator
+app.post('/api/token-factory/hint', async (req: Request, res: Response) => {
+  const model = asTrimmedString(req.body?.model, 60) || 'sarvam-105b';
+  const chapterTitle = asTrimmedString(req.body?.chapterTitle, 180) || 'Chapter';
+  const transcript = asTrimmedString(req.body?.transcript, 3000);
+  const rawConcepts = Array.isArray(req.body?.concepts) ? req.body.concepts : [];
+  const concepts: KeyConcept[] = rawConcepts.slice(0, 8).map((c: unknown, i: number) => {
+    const obj = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+    return {
+      id: asTrimmedString(obj.id, 60) || `c-${i}`,
+      term: asTrimmedString(obj.term, 100) || `Concept ${i + 1}`,
+      explanation: asTrimmedString(obj.explanation, 400),
+      keywords: Array.isArray(obj.keywords)
+        ? obj.keywords.slice(0, 10).map((k) => asTrimmedString(k, 60)).filter(Boolean)
+        : [],
+    };
+  });
+
+  const live = await generateHintWithTokenFactory({ model, chapterTitle, concepts, transcript });
+  if (live) {
+    res.json(live);
+    return;
+  }
+
+  const local = buildSocraticHintLocally(chapterTitle, concepts, transcript);
+  res.json({ engine: 'offline-socratic', model, ...local });
+});
+
+// Content Studio (bulbul:v4-flash): generate multi-language narration/dubbing bundle + SRT
+app.post('/api/content-studio/export', async (req: Request, res: Response) => {
+  const chapterId = asTrimmedString(req.body?.chapterId, 120) || 'chapter';
+  const bookTitle = asTrimmedString(req.body?.bookTitle, 160) || 'Book';
+  const chapterTitle = asTrimmedString(req.body?.chapterTitle, 180) || 'Chapter';
+  const scriptText = asTrimmedString(req.body?.scriptText, 4000);
+  const sourceLanguage = asLanguage(req.body?.sourceLanguage);
+  const rawTargets = Array.isArray(req.body?.targetLanguages) ? req.body.targetLanguages : [];
+  const targetLanguages = rawTargets.slice(0, 10).map((l: unknown) => asLanguage(l));
+
+  if (!scriptText) {
+    res.status(400).json({ error: 'Audio brief script is required for Content Studio export.' });
+    return;
+  }
+
+  const studio = await submitContentStudioJob({
+    text: scriptText,
+    language: sourceLanguage,
+    targetLanguages: targetLanguages.length > 0 ? targetLanguages : ['hi-IN', 'ta-IN', 'bn-IN'],
+  });
+
+  res.json({
+    product: 'content-studio',
+    model: 'bulbul:v4-flash',
+    chapterId,
+    bookTitle,
+    chapterTitle,
+    sourceLanguage,
+    targetLanguages: targetLanguages.length > 0 ? targetLanguages : ['hi-IN', 'ta-IN', 'bn-IN'],
+    scriptText,
+    srtPreview: buildSrtPreview(scriptText),
+    jobId: studio.jobId,
+    engine: studio.engine,
+    exportedAt: new Date().toISOString(),
+  });
+});
+
+// Voice Agents (Samvaad): 3-turn Socratic voice tutor blueprint + analytics link
+app.post('/api/voice-agents/session', async (req: Request, res: Response) => {
+  const chapterTitle = asTrimmedString(req.body?.chapterTitle, 180) || 'Chapter';
+  const language = asLanguage(req.body?.language);
+  const rawConcepts = Array.isArray(req.body?.concepts) ? req.body.concepts : [];
+  const concepts: KeyConcept[] = rawConcepts.slice(0, 6).map((c: unknown, i: number) => {
+    const obj = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+    return {
+      id: asTrimmedString(obj.id, 60) || `c-${i}`,
+      term: asTrimmedString(obj.term, 100) || `Concept ${i + 1}`,
+      explanation: asTrimmedString(obj.explanation, 400),
+      keywords: [],
+    };
+  });
+
+  const config = await fetchVoiceAgentConfig({ chapterTitle, language, concepts });
+  res.json({
+    product: 'voice-agents',
+    ...config,
+    turns: buildVoiceAgentTurns({ chapterTitle, keyConcepts: concepts }),
+  });
+});
+
+// Indus Cowork: package reading retention action items into an agentic task manifest
+app.post('/api/cowork/handoff', async (req: Request, res: Response) => {
+  const bookTitle = asTrimmedString(req.body?.bookTitle, 160) || 'Book';
+  const chapterTitle = asTrimmedString(req.body?.chapterTitle, 180) || 'Chapter';
+  const readingMinutes = Math.min(180, Math.max(1, Number(req.body?.readingMinutes) || 5));
+  const summary = asTrimmedString(req.body?.summary, 1500);
+  const missedConcepts = (Array.isArray(req.body?.missedConcepts) ? req.body.missedConcepts : [])
+    .slice(0, 8)
+    .map((m: unknown) => asTrimmedString(m, 100))
+    .filter(Boolean);
+
+  const payload = buildCoworkStudyPlan({
+    bookTitle,
+    chapterTitle,
+    readingMinutes,
+    missedConcepts,
+    summary,
+  });
+
+  const delivery = await dispatchCoworkWebhook(payload);
+  res.json({ ...payload, ...delivery });
 });
 
 async function startServer() {

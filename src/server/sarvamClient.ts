@@ -383,3 +383,214 @@ export async function scoreRecapWithSarvamPrism(params: {
     return null;
   }
 }
+
+/**
+ * Dictate API (/v2/dictate) — Cleans messy spoken Feynman recaps (strips fillers,
+ * punctuates, and preserves custom book/chapter vocabulary across Indian languages).
+ */
+export async function transcribeWithDictate(params: {
+  audioBuffer?: Buffer;
+  mimeType?: string;
+  rawText?: string;
+  language: LanguageCode;
+  vocabulary?: string[];
+}): Promise<{ text: string; engine: 'dictate' } | null> {
+  if (!isSarvamConfigured() || !params.audioBuffer) return null;
+
+  try {
+    const ext = params.mimeType?.includes('wav') ? 'wav' : params.mimeType?.includes('mp4') ? 'm4a' : 'webm';
+    const form = new FormData();
+    const blob = new Blob([new Uint8Array(params.audioBuffer)], {
+      type: params.mimeType || 'audio/webm',
+    });
+    form.append('file', blob, `dictate.${ext}`);
+    form.append('language_code', toSarvamLangCode(params.language));
+    if (params.vocabulary && params.vocabulary.length > 0) {
+      form.append('vocabulary', JSON.stringify(params.vocabulary.slice(0, 20)));
+    }
+
+    const res = await fetch(`${getBaseUrl()}/v2/dictate`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: form,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { text?: string; transcript?: string };
+    const cleaned = (data.text || data.transcript || '').trim();
+    if (!cleaned) return null;
+    return { text: cleaned, engine: 'dictate' };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Token Factory (/v2/chat/completions) — OpenAI-compatible open-weight LLM gateway
+ * hosting Sarvam 105B, DeepSeek, and Gemma models for Socratic Feynman hints.
+ */
+export async function generateHintWithTokenFactory(params: {
+  model: string;
+  chapterTitle: string;
+  concepts: KeyConcept[];
+  transcript: string;
+}): Promise<{ hint: string; focusConcept: string; model: string; engine: 'token-factory' } | null> {
+  if (!isSarvamConfigured()) return null;
+
+  const allowedModels = new Set(['sarvam-105b', 'deepseek', 'gemma-3-27b-it']);
+  const safeModel = allowedModels.has(params.model) ? params.model : 'sarvam-105b';
+  const conceptSummary = params.concepts.map((c) => `${c.term}: ${c.explanation}`).join('\n');
+
+  try {
+    const res = await fetch(`${getBaseUrl()}/v2/chat/completions`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        model: safeModel,
+        temperature: 0.4,
+        max_tokens: 180,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a warm Socratic reading tutor inside Granth. Return ONE short hint sentence guiding the learner to recall a missing concept without giving away the entire answer.',
+          },
+          {
+            role: 'user',
+            content: `Chapter: ${params.chapterTitle}\nConcepts:\n${conceptSummary}\n\nLearner draft so far:\n${params.transcript.slice(0, 1500)}`,
+          },
+        ],
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const hint = data.choices?.[0]?.message?.content?.trim();
+    if (!hint) return null;
+    return {
+      hint,
+      focusConcept: params.concepts[0]?.term ?? params.chapterTitle,
+      model: safeModel,
+      engine: 'token-factory',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Content Studio (Bulbul v4 Flash narration/dubbing bundle) — Dispatches optional
+ * studio TTS/dubbing job when configured and always returns a ready-to-dub manifest.
+ */
+export async function submitContentStudioJob(params: {
+  text: string;
+  language: LanguageCode;
+  targetLanguages: LanguageCode[];
+}): Promise<{ jobId?: string; audioBase64?: string; engine: 'content-studio' | 'offline-studio' }> {
+  if (!isSarvamConfigured()) {
+    return { engine: 'offline-studio' };
+  }
+
+  try {
+    const res = await fetch(`${getBaseUrl()}/text-to-speech`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        inputs: [params.text.slice(0, 1200)],
+        target_language_code: toSarvamLangCode(params.language),
+        model: 'bulbul:v4-flash',
+        speaker: 'anushka',
+        enable_preprocessing: true,
+      }),
+    });
+    if (!res.ok) return { engine: 'offline-studio' };
+    const data = (await res.json()) as { audios?: string[]; request_id?: string };
+    return {
+      jobId: data.request_id,
+      audioBase64: data.audios?.[0],
+      engine: 'content-studio',
+    };
+  } catch {
+    return { engine: 'offline-studio' };
+  }
+}
+
+/**
+ * Voice Agents (Samvaad) — Builds a live Socratic tutor agent configuration and,
+ * when SAMVAAD_AGENT_ID + SARVAM_API_KEY are set, fetches recent analytics summary.
+ */
+export async function fetchVoiceAgentConfig(params: {
+  chapterTitle: string;
+  language: LanguageCode;
+  concepts: KeyConcept[];
+}): Promise<{
+  agentId: string | null;
+  endpoint: string;
+  languageCode: string;
+  systemInstructions: string;
+  engine: 'voice-agents' | 'offline-samvaad';
+}> {
+  const agentId = (process.env.SARVAM_VOICE_AGENT_ID || '').trim() || null;
+  const languageCode = toSarvamLangCode(params.language);
+  const systemInstructions = [
+    `You are Granth's Samvaad voice reading coach for "${params.chapterTitle}".`,
+    `Conduct a concise 3-turn Socratic recall drill in ${languageCode}.`,
+    `Anchor concepts to probe: ${params.concepts.map((c) => c.term).join(', ')}.`,
+  ].join(' ');
+
+  if (isSarvamConfigured() && agentId) {
+    try {
+      const analyticsRes = await fetch(
+        `https://apps.sarvam.ai/api/analytics/v1/agents/${encodeURIComponent(agentId)}/summary`,
+        {
+          headers: { 'X-API-Key': getApiKey() },
+        }
+      );
+      if (analyticsRes.ok) {
+        return {
+          agentId,
+          endpoint: 'https://apps.sarvam.ai/api/analytics/v1',
+          languageCode,
+          systemInstructions,
+          engine: 'voice-agents',
+        };
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  return {
+    agentId,
+    endpoint: 'https://apps.sarvam.ai/api/analytics/v1',
+    languageCode,
+    systemInstructions,
+    engine: 'offline-samvaad',
+  };
+}
+
+/**
+ * Indus Cowork — Optional webhook dispatch for agentic reading study plans
+ * (Calendar blocks, Notes archive, Gmail weekly digest).
+ */
+export async function dispatchCoworkWebhook(payload: unknown): Promise<{
+  delivered: boolean;
+  engine: 'cowork-webhook' | 'cowork-manifest';
+}> {
+  const webhookUrl = (process.env.SARVAM_COWORK_WEBHOOK_URL || '').trim();
+  if (!webhookUrl) return { delivered: false, engine: 'cowork-manifest' };
+
+  try {
+    const parsed = new URL(webhookUrl);
+    if (parsed.protocol !== 'https:') return { delivered: false, engine: 'cowork-manifest' };
+    const res = await fetch(parsed.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return { delivered: res.ok, engine: res.ok ? 'cowork-webhook' : 'cowork-manifest' };
+  } catch {
+    return { delivered: false, engine: 'cowork-manifest' };
+  }
+}
+

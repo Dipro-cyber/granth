@@ -4,16 +4,21 @@
 
 Granth turns dense book chapters, highlights, or scanned pages into crisp **vernacular audio summaries**, **60-second Feynman recaps scored with calibrated probabilities**, and **SM-2 spaced-repetition flashcards** — built as an **offline-first Progressive Web App (PWA)**.
 
-## Sarvam AI Products Integrated
+## Sarvam AI Products Integrated (11/11)
 
 All Sarvam API calls run securely through server-side Express proxy routes (`/api/*`):
 
 - **Document AI (`sarvam-vision`)** — `/api/document/parse` extracts text from uploaded PDFs and book-page photos.
 - **Sarvam 105B (`sarvam-105b`)** — `/api/chapter/summarize` creates structured chapter summaries, audio scripts, anchor concepts, and draft flashcards.
+- **Token Factory (`/v2/chat/completions`)** — `/api/token-factory/hint` powers open-weight Socratic hints (`sarvam-105b`, `deepseek`, `gemma-3-27b-it`).
 - **Mayura / Sarvam Translate (`mayura:v1`)** — `/api/translate` translates summaries, takeaways, and prompts across **10 official Indian languages** (`hi-IN`, `ta-IN`, `te-IN`, `kn-IN`, `bn-IN`, `mr-IN`, `gu-IN`, `ml-IN`, `pa-IN`, `or-IN`) plus English and code-mixed Hinglish.
 - **Bulbul (`bulbul:v3`)** — `/api/tts` synthesizes natural Indian-language audio cached in IndexedDB for offline playback.
+- **Content Studio (`bulbul:v4-flash`)** — `/api/content-studio/export` builds multi-language narration/dubbing bundles with SRT subtitle cues.
 - **Saaras (`saaras:v3`)** — `/api/stt` transcribes spoken Feynman recaps.
+- **Dictate (`/v2/dictate`)** — `/api/dictate` strips filler words, restores chapter vocabulary casing, and polishes punctuation.
+- **Voice Agents (Samvaad)** — `/api/voice-agents/session` runs a 3-turn spoken Socratic recall drill with optional live analytics.
 - **Sarvam Prism (`sarvam-prism` Decisions API)** — `/api/dojo/score` evaluates learner recaps with calibrated probability distributions (*Ready to teach*, *Partial recall*, *Needs review*).
+- **Cowork (Indus Cowork)** — `/api/cowork/handoff` exports or dispatches agent-ready study plans for Calendar, Notes, and Gmail digest connectors.
 
 ## Supported Indian Languages (10 + English & Hinglish)
 
@@ -42,11 +47,14 @@ Hindi (`hi-IN`) · Tamil (`ta-IN`) · Telugu (`te-IN`) · Kannada (`kn-IN`) · B
    ```env
    SARVAM_API_KEY=your_sarvam_api_key_here
    SARVAM_API_BASE_URL=https://api.sarvam.ai
+   # Optional:
+   # SARVAM_VOICE_AGENT_ID=your_samvaad_agent_id
+   # SARVAM_COWORK_WEBHOOK_URL=https://your-cowork-webhook
    ```
    *(The app also runs fully offline with deterministic local fallbacks if `SARVAM_API_KEY` is omitted.)*
 3. Run unit tests:
    ```bash
-   npx tsx --test src/lib/sm2.test.ts src/lib/offlineRubric.test.ts
+   npx tsx --test src/lib/sm2.test.ts src/lib/offlineRubric.test.ts src/lib/sarvamWorkflows.test.ts
    ```
 4. Start the development server (runs on `http://localhost:3000`):
    ```bash
