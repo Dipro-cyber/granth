@@ -67,209 +67,208 @@ export function FlashcardsView({
   }, [currentCard, isFlipped, handleRate]);
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-            Spaced-Repetition Deck
-          </h1>
-          <p className="mt-1.5 text-sm text-ink-muted">
-            Press <kbd className="rounded border border-line bg-stone-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">Space</kbd> to flip,{' '}
-            <kbd className="rounded border border-line bg-stone-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">1–4</kbd> to schedule with SM-2.
-          </p>
-        </div>
+    <div className="kinetic-enter">
+      <div className="border-b border-ink bg-poster">
+        <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-7 sm:flex-row sm:items-end sm:justify-between sm:px-6">
+          <div>
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              (SM-2 Spaced Repetition · Offline Ready)
+            </p>
+            <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold tracking-tight text-ink">
+              Active Recall Deck
+            </h1>
+            <p className="mt-1.5 font-mono text-xs text-ink">
+              [SPACE] flip · [1–4] rate & reschedule
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <label htmlFor="deck-filter" className="text-xs font-semibold text-ink">
-            Book
-          </label>
-          <select
-            id="deck-filter"
-            value={filterChapterId}
-            onChange={(e) => {
-              setFilterChapterId(e.target.value);
-              setIsFlipped(false);
-              setReviewedInSession(0);
-            }}
-            className="rounded-full border-[1.5px] border-line bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink"
-          >
-            <option value="all">All due cards ({getDueCards(flashcards).length})</option>
-            {chapters.map((ch) => (
-              <option key={ch.id} value={ch.id}>
-                {ch.bookTitle} ({getDueCards(flashcards, ch.id).length})
-              </option>
-            ))}
-          </select>
+          <div className="flex items-center gap-2 shrink-0">
+            <label htmlFor="deck-filter" className="font-mono text-xs font-bold uppercase text-ink">
+              Book
+            </label>
+            <select
+              id="deck-filter"
+              value={filterChapterId}
+              onChange={(e) => {
+                setFilterChapterId(e.target.value);
+                setIsFlipped(false);
+                setReviewedInSession(0);
+              }}
+              className="border border-ink bg-surface px-3 py-1.5 font-mono text-xs font-semibold text-ink"
+            >
+              <option value="all">All due ({getDueCards(flashcards).length})</option>
+              {chapters.map((ch) => (
+                <option key={ch.id} value={ch.id}>
+                  {ch.bookTitle} ({getDueCards(flashcards, ch.id).length})
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
-      {/* Live session progress bar */}
-      {totalSessionCards > 0 && (
-        <div className="mt-6 flex items-center gap-3">
-          <div className="h-2 flex-1 overflow-hidden rounded-full border border-line bg-stone-soft">
-            <div
-              className="h-full rounded-full bg-sage transition-all duration-300"
-              style={{ width: `${Math.max(dueCards.length > 0 ? 4 : 100, sessionProgressPct)}%` }}
-            />
-          </div>
-          <span className="font-mono text-xs font-medium text-ink-muted tabular-nums whitespace-nowrap">
-            {reviewedInSession} done · {dueCards.length} left
-          </span>
-        </div>
-      )}
-
-      {!currentCard ? (
-        <div className="studio-card mt-8 p-12 text-center">
-          <CheckCircle2 className="mx-auto h-12 w-12 text-sage" aria-hidden="true" />
-          <h2 className="mt-4 font-display text-2xl font-semibold text-ink">
-            You are all caught up
-          </h2>
-          <p className="mx-auto mt-2 max-w-md text-sm text-ink-muted">
-            Every flashcard in this deck is scheduled safely in the future. Practice a Feynman recap
-            or import another chapter to keep compounding.
-          </p>
-          <button
-            type="button"
-            onClick={onBackLibrary}
-            className="studio-btn-primary mt-6 px-6 py-2.5 text-sm cursor-pointer"
-          >
-            Back to Studio
-          </button>
-        </div>
-      ) : (
-        <div className="mt-7">
-          <div className="mb-3 flex items-center justify-between text-xs font-medium text-ink-muted">
-            <span className="truncate pr-3">
-              {currentChapter?.bookTitle} · {currentCard.conceptTerm}
-            </span>
-            <span className="font-mono tabular-nums shrink-0">
-              {dueCards.length} due in queue
+      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+        {totalSessionCards > 0 && (
+          <div className="mb-6 flex items-center gap-3">
+            <div className="h-3 flex-1 border border-ink bg-surface">
+              <div
+                className="h-full bg-sage transition-all duration-300"
+                style={{ width: `${Math.max(dueCards.length > 0 ? 4 : 100, sessionProgressPct)}%` }}
+              />
+            </div>
+            <span className="font-mono text-xs font-semibold text-ink tabular-nums whitespace-nowrap">
+              {reviewedInSession} done / {dueCards.length} left
             </span>
           </div>
+        )}
 
-          {/* Layered card stack visual behind active 3D flip card */}
-          <div className="relative pt-1 pb-4">
-            {dueCards.length > 2 && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-5 top-5 bottom-0 rounded-[14px] border-[1.5px] border-line bg-stone-soft/80"
-              />
-            )}
-            {dueCards.length > 1 && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-2.5 top-3 bottom-2 rounded-[14px] border-[1.5px] border-line bg-paper"
-              />
-            )}
+        {!currentCard ? (
+          <div className="border border-ink bg-surface p-12 text-center">
+            <CheckCircle2 className="mx-auto h-12 w-12 text-sage" aria-hidden="true" />
+            <h2 className="mt-4 font-display text-2xl font-bold text-ink">All caught up</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm text-ink-muted">
+              Every card in this deck is scheduled safely ahead. Run a Feynman recap or import
+              another chapter to keep compounding.
+            </p>
+            <button
+              type="button"
+              onClick={onBackLibrary}
+              className="poster-btn-ink mt-6 px-6 py-2.5 font-mono text-xs uppercase cursor-pointer"
+            >
+              Back to Studio
+            </button>
+          </div>
+        ) : (
+          <div>
+            <div className="mb-3 flex items-center justify-between font-mono text-xs uppercase text-ink-muted">
+              <span className="truncate pr-3">
+                {currentChapter?.bookTitle} · {currentCard.conceptTerm}
+              </span>
+              <span className="tabular-nums shrink-0">{dueCards.length} due</span>
+            </div>
 
-            {/* Active 3D Flip Card */}
-            <div className="perspective-1200 relative z-10">
-              <div
-                className={`transform-style-3d relative min-h-[300px] w-full ${
-                  isFlipped ? 'rotate-y-180' : ''
-                }`}
-              >
-                {/* Front */}
-                <div className="backface-hidden studio-card paper-dot-grid flex min-h-[300px] w-full flex-col justify-between p-7 sm:p-8">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-saffron">
-                      Question
-                    </span>
+            {/* Flat offset brutalist stack behind 3D flip card */}
+            <div className="relative pt-1 pb-5 pr-2">
+              {dueCards.length > 2 && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 translate-x-3 translate-y-3 border border-ink bg-poster"
+                />
+              )}
+              {dueCards.length > 1 && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 translate-x-1.5 translate-y-1.5 border border-ink bg-stone-soft"
+                />
+              )}
+
+              <div className="perspective-1200 relative z-10">
+                <div
+                  className={`transform-style-3d relative min-h-[300px] w-full ${
+                    isFlipped ? 'rotate-y-180' : ''
+                  }`}
+                >
+                  {/* Front */}
+                  <div className="backface-hidden swiss-grid-bg flex min-h-[300px] w-full flex-col justify-between border border-ink bg-surface p-7 sm:p-9">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold uppercase text-vermilion">
+                        (Question)
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Read question aloud"
+                        onClick={() =>
+                          speakWithBrowserTTS({
+                            text: currentCard.front,
+                            language: currentCard.language,
+                            rate: 1.0,
+                          })
+                        }
+                        className="flex h-9 w-9 items-center justify-center border border-ink bg-bone text-ink hover:bg-ink hover:text-poster cursor-pointer"
+                      >
+                        <Volume2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <p className="my-6 text-center font-display text-2xl sm:text-3xl font-bold leading-snug text-ink">
+                      {currentCard.front}
+                    </p>
+
                     <button
                       type="button"
-                      aria-label="Read question aloud"
-                      onClick={() =>
-                        speakWithBrowserTTS({
-                          text: currentCard.front,
-                          language: currentCard.language,
-                          rate: 1.0,
-                        })
-                      }
-                      className="flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-line bg-surface text-ink hover:border-ink cursor-pointer"
+                      onClick={() => setIsFlipped(true)}
+                      className="poster-btn-ink inline-flex items-center justify-center gap-2 self-center px-6 py-2.5 font-mono text-xs uppercase cursor-pointer"
                     >
-                      <Volume2 className="h-4 w-4" aria-hidden="true" />
+                      <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Show answer</span>
                     </button>
                   </div>
 
-                  <p className="my-6 text-center font-display text-2xl font-semibold leading-snug text-ink sm:text-[26px]">
-                    {currentCard.front}
-                  </p>
+                  {/* Back */}
+                  <div className="backface-hidden rotate-y-180 absolute inset-0 flex min-h-[300px] w-full flex-col justify-between border border-ink bg-poster p-7 sm:p-9">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold uppercase text-ink">
+                        (Answer)
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Read answer aloud"
+                        onClick={() =>
+                          speakWithBrowserTTS({
+                            text: currentCard.back,
+                            language: currentCard.language,
+                            rate: 1.0,
+                          })
+                        }
+                        className="flex h-9 w-9 items-center justify-center border border-ink bg-surface text-ink hover:bg-ink hover:text-poster cursor-pointer"
+                      >
+                        <Volume2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsFlipped(true)}
-                    className="studio-btn-dark inline-flex items-center justify-center gap-2 self-center px-6 py-2.5 text-sm cursor-pointer"
-                  >
-                    <RotateCw className="h-4 w-4" aria-hidden="true" />
-                    <span>Show answer</span>
-                  </button>
-                </div>
+                    <p className="my-6 text-center text-lg font-semibold leading-relaxed text-ink">
+                      {currentCard.back}
+                    </p>
 
-                {/* Back */}
-                <div className="backface-hidden rotate-y-180 absolute inset-0 flex min-h-[300px] w-full flex-col justify-between rounded-[14px] border-[1.5px] border-saffron bg-saffron-soft p-7 shadow-[0_3px_0_0_rgba(24,24,27,0.9)] sm:p-8">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-saffron">
-                      Answer
-                    </span>
                     <button
                       type="button"
-                      aria-label="Read answer aloud"
-                      onClick={() =>
-                        speakWithBrowserTTS({
-                          text: currentCard.back,
-                          language: currentCard.language,
-                          rate: 1.0,
-                        })
-                      }
-                      className="flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-ink/25 bg-surface text-ink hover:border-ink cursor-pointer"
+                      onClick={() => setIsFlipped(false)}
+                      className="self-center font-mono text-xs font-semibold uppercase text-ink underline underline-offset-4 hover:text-vermilion cursor-pointer"
                     >
-                      <Volume2 className="h-4 w-4" aria-hidden="true" />
+                      Flip back
                     </button>
                   </div>
-
-                  <p className="my-6 text-center text-lg font-medium leading-relaxed text-ink">
-                    {currentCard.back}
-                  </p>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsFlipped(false)}
-                    className="self-center text-xs font-semibold text-ink underline underline-offset-4 hover:text-saffron cursor-pointer"
-                  >
-                    Flip back to question
-                  </button>
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* SM-2 Rating Controls */}
-          {isFlipped && intervals && (
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {(
-                [
-                  { rating: 1 as ReviewRating, label: 'Again', keyHint: '1', tone: 'bg-[#FEF2F2] text-crimson border-crimson/50 hover:border-crimson' },
-                  { rating: 2 as ReviewRating, label: 'Hard', keyHint: '2', tone: 'bg-[#FFFBEB] text-amber-warm border-amber-warm/50 hover:border-amber-warm' },
-                  { rating: 3 as ReviewRating, label: 'Good', keyHint: '3', tone: 'bg-sage-soft text-sage border-sage/50 hover:border-sage' },
-                  { rating: 4 as ReviewRating, label: 'Easy', keyHint: '4', tone: 'bg-cobalt-soft text-cobalt border-cobalt/50 hover:border-cobalt' },
-                ] as const
-              ).map((btn) => (
-                <button
-                  key={btn.rating}
-                  type="button"
-                  onClick={() => handleRate(btn.rating)}
-                  className={`flex flex-col items-center rounded-xl border-[1.5px] px-4 py-3 text-center shadow-[0_2px_0_0_rgba(24,24,27,0.85)] transition-transform hover:-translate-y-0.5 cursor-pointer ${btn.tone}`}
-                >
-                  <span className="text-sm font-bold">{btn.label}</span>
-                  <span className="mt-0.5 font-mono text-xs tabular-nums opacity-85">
-                    {intervals[btn.rating]} · [{btn.keyHint}]
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+            {isFlipped && intervals && (
+              <div className="mt-5 grid grid-cols-2 gap-0 border-l border-t border-ink sm:grid-cols-4">
+                {(
+                  [
+                    { rating: 1 as ReviewRating, label: 'Again', keyHint: '1', tone: 'bg-surface hover:bg-crimson hover:text-white text-crimson' },
+                    { rating: 2 as ReviewRating, label: 'Hard', keyHint: '2', tone: 'bg-surface hover:bg-poster text-amber-warm' },
+                    { rating: 3 as ReviewRating, label: 'Good', keyHint: '3', tone: 'bg-surface hover:bg-sage hover:text-white text-sage' },
+                    { rating: 4 as ReviewRating, label: 'Easy', keyHint: '4', tone: 'bg-surface hover:bg-ink hover:text-poster text-cobalt' },
+                  ] as const
+                ).map((btn) => (
+                  <button
+                    key={btn.rating}
+                    type="button"
+                    onClick={() => handleRate(btn.rating)}
+                    className={`flex flex-col items-center border-b border-r border-ink px-4 py-3.5 text-center transition-colors cursor-pointer ${btn.tone}`}
+                  >
+                    <span className="font-mono text-xs font-bold uppercase">{btn.label}</span>
+                    <span className="mt-0.5 font-mono text-[11px] tabular-nums opacity-85">
+                      {intervals[btn.rating]} [{btn.keyHint}]
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

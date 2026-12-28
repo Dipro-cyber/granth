@@ -55,15 +55,15 @@ export function LibraryView({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-      <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+    <section className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6">
+      <div className="flex flex-col gap-5 border-b border-ink pb-6 md:flex-row md:items-end md:justify-between">
         <div>
-          <h2 className="font-display text-3xl font-semibold tracking-tight text-ink">
-            Your Reading Shelf
-          </h2>
-          <p className="mt-1 text-sm text-ink-muted">
-            Every chapter pack, audio brief, and review card stays saved on your device for offline study.
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-vermilion">
+            (02 / Reading Shelf · Offline Index)
           </p>
+          <h2 className="mt-1.5 font-display text-3xl sm:text-4xl font-bold tracking-tight text-ink">
+            Saved Chapters & Decks
+          </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -71,7 +71,7 @@ export function LibraryView({
           <button
             type="button"
             onClick={onExportBackup}
-            className="studio-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+            className="poster-btn-ghost inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-[11px] uppercase whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Export JSON</span>
@@ -79,7 +79,7 @@ export function LibraryView({
           <button
             type="button"
             onClick={() => importInputRef.current?.click()}
-            className="studio-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+            className="poster-btn-ghost inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-[11px] uppercase whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Restore</span>
@@ -95,11 +95,11 @@ export function LibraryView({
         </div>
       </div>
 
-      {/* Filter & search bar */}
+      {/* Flat hairline search & language brackets */}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
           <Search
-            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle"
             aria-hidden="true"
           />
           <label htmlFor="library-search" className="sr-only">
@@ -111,15 +111,11 @@ export function LibraryView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter by book, author, or concept…"
-            className="w-full rounded-full border-[1.5px] border-line bg-surface py-2 pl-10 pr-4 text-sm text-ink placeholder:text-ink-subtle focus:border-ink"
+            className="w-full border border-ink bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-subtle"
           />
         </div>
 
-        <div
-          className="flex flex-wrap items-center gap-1 rounded-full border border-line bg-stone-soft p-1"
-          role="group"
-          aria-label="Filter by language"
-        >
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by language">
           {(['all', 'en-IN', 'hinglish', 'hi-IN'] as const).map((code) => {
             const active = langFilter === code;
             const label =
@@ -131,10 +127,10 @@ export function LibraryView({
                 key={code}
                 type="button"
                 onClick={() => setLangFilter(code)}
-                className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`border border-ink px-3 py-1.5 font-mono text-[11px] font-semibold uppercase whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   active
-                    ? 'bg-ink text-white shadow-xs'
-                    : 'text-ink-muted hover:text-ink'
+                    ? 'bg-ink text-poster'
+                    : 'bg-surface text-ink hover:bg-poster'
                 }`}
               >
                 {label}
@@ -145,47 +141,46 @@ export function LibraryView({
       </div>
 
       {(!isOnline || pendingSyncCount > 0) && (
-        <div className="mt-5 rounded-xl border-[1.5px] border-saffron/60 bg-saffron-soft px-4 py-3 text-sm font-medium text-ink">
+        <div className="mt-5 border border-ink bg-poster px-4 py-3 font-mono text-xs font-semibold text-ink">
           {!isOnline
-            ? 'Offline mode active — saved chapters, flashcards, and local Feynman scoring remain ready.'
-            : `${pendingSyncCount} offline recap${pendingSyncCount === 1 ? '' : 's'} queued for Sarvam Prism sync.`}
+            ? '[OFFLINE MODE] Saved chapters, flashcards, and local Feynman scoring remain active.'
+            : `[SYNC QUEUE] ${pendingSyncCount} offline recap${pendingSyncCount === 1 ? '' : 's'} queued for Sarvam Prism.`}
         </div>
       )}
 
-      {/* Book Chapter Cards */}
       {filtered.length === 0 ? (
-        <div className="studio-card-soft mt-8 p-12 text-center">
-          <BookOpen className="mx-auto h-9 w-9 text-ink-subtle" aria-hidden="true" />
-          <h3 className="mt-3 font-display text-xl font-semibold text-ink">No matching chapters</h3>
+        <div className="mt-8 border border-ink bg-surface p-12 text-center">
+          <BookOpen className="mx-auto h-9 w-9 text-ink" aria-hidden="true" />
+          <h3 className="mt-3 font-display text-xl font-bold text-ink">No matching chapters</h3>
           <p className="mt-1 text-sm text-ink-muted">
             Clear your search or scan a fresh chapter to begin.
           </p>
           <button
             type="button"
             onClick={onGoIngest}
-            className="studio-btn-primary mt-5 inline-flex items-center gap-2 px-5 py-2.5 text-sm cursor-pointer"
+            className="poster-btn-vermilion mt-5 inline-flex items-center gap-2 px-5 py-2.5 font-mono text-xs uppercase cursor-pointer"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>Import chapter</span>
           </button>
         </div>
       ) : (
-        <div className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((chapter) => {
+        <div className="mt-7 grid grid-cols-1 gap-0 border-l border-t border-ink md:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((chapter, idx) => {
             const chapterCards = flashcards.filter((f) => f.chapterId === chapter.id);
             const dueCount = getDueCards(chapterCards).length;
             const langNames = Object.keys(chapter.translations)
               .map((code) => SUPPORTED_LANGUAGES.find((l) => l.code === code)?.label ?? code)
               .slice(0, 3)
-              .join(' · ');
+              .join(' / ');
             const hasCover = Boolean(chapter.coverImage) && !failedImages[chapter.id];
 
             return (
               <article
                 key={chapter.id}
-                className="studio-card studio-card-interactive flex h-full flex-col overflow-hidden"
+                className="flex h-full flex-col border-b border-r border-ink bg-surface"
               >
-                <div className="relative h-44 w-full overflow-hidden border-b-[1.5px] border-ink bg-stone-soft">
+                <div className="relative h-44 w-full overflow-hidden border-b border-ink bg-stone-soft">
                   {hasCover ? (
                     <img
                       src={chapter.coverImage}
@@ -194,12 +189,14 @@ export function LibraryView({
                       onError={() =>
                         setFailedImages((prev) => ({ ...prev, [chapter.id]: true }))
                       }
-                      className="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.03]"
+                      className="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.04]"
                     />
                   ) : (
-                    <div className="paper-dot-grid flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-stone-soft to-[#E8E4D8] p-6 text-center">
-                      <BookOpen className="h-8 w-8 text-saffron" aria-hidden="true" />
-                      <span className="mt-2 font-display text-base font-semibold text-ink">
+                    <div className="swiss-grid-bg flex h-full w-full flex-col items-center justify-center bg-poster p-6 text-center">
+                      <span className="font-pixel text-2xl font-bold text-ink">
+                        0{idx + 1}
+                      </span>
+                      <span className="mt-1 font-display text-base font-bold text-ink">
                         {chapter.bookTitle}
                       </span>
                     </div>
@@ -209,19 +206,17 @@ export function LibraryView({
                 <div className="flex flex-1 flex-col p-5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-ink-muted">
-                        {chapter.bookTitle} · {chapter.author}
+                      <p className="font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                        0{idx + 1} · {chapter.bookTitle} · {chapter.author}
                       </p>
-                      <h3 className="mt-1 font-display text-lg font-semibold leading-snug text-ink">
+                      <h3 className="mt-1 font-display text-lg font-bold leading-snug text-ink">
                         {chapter.chapterTitle}
                       </h3>
                     </div>
-                    <div className="shrink-0">
-                      <LiveRecallRing percent={chapter.bestMastery} size={44} strokeWidth={4.5} />
-                    </div>
+                    <LiveRecallRing percent={chapter.bestMastery} size={44} />
                   </div>
 
-                  <p className="mt-2.5 text-xs text-ink-subtle">
+                  <p className="mt-3 font-mono text-[11px] uppercase text-ink-subtle">
                     {chapter.readingMinutes} min · {langNames}
                   </p>
 
@@ -229,7 +224,7 @@ export function LibraryView({
                     <button
                       type="button"
                       onClick={() => onOpenChapter(chapter.id)}
-                      className="studio-btn-dark inline-flex flex-1 items-center justify-center gap-1.5 px-4 py-2 text-xs whitespace-nowrap cursor-pointer"
+                      className="poster-btn-ink inline-flex flex-1 items-center justify-center gap-1.5 px-4 py-2 font-mono text-[11px] uppercase whitespace-nowrap cursor-pointer"
                     >
                       <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Open Dojo</span>
@@ -237,7 +232,7 @@ export function LibraryView({
                     <button
                       type="button"
                       onClick={() => onOpenFlashcards(chapter.id)}
-                      className="studio-btn-secondary inline-flex items-center justify-center gap-1 px-3.5 py-2 text-xs whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+                      className="poster-btn-ghost inline-flex items-center justify-center gap-1 px-3.5 py-2 font-mono text-[11px] uppercase whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
                     >
                       <span>{dueCount > 0 ? `${dueCount} due` : 'Review'}</span>
                       <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -249,6 +244,6 @@ export function LibraryView({
           })}
         </div>
       )}
-    </div>
+    </section>
   );
 }

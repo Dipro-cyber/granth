@@ -93,7 +93,7 @@ export function DojoExtensions({
             }
           }
         } catch {
-          // Local turns already prepared
+          // Local turns ready
         }
       }
 
@@ -151,7 +151,7 @@ export function DojoExtensions({
       }
 
       downloadJson(`${chapter.id}-content-studio-pack.json`, payload);
-      setStudioStatus('Downloaded dubbing bundle + SRT cues.');
+      setStudioStatus('Downloaded /voices/clone dubbing bundle + SRT cues.');
     } finally {
       setIsExportingStudio(false);
     }
@@ -210,14 +210,16 @@ export function DojoExtensions({
   return (
     <div className="space-y-4">
       {/* Voice Agents (Samvaad) Socratic Drill */}
-      <section className="studio-card-soft p-5">
+      <section className="border border-ink bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-cobalt-soft text-cobalt">
+            <div className="flex h-9 w-9 items-center justify-center border border-ink bg-cobalt-soft text-cobalt">
               <PhoneCall className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-ink">Voice Tutor (Samvaad)</h3>
+              <h3 className="font-mono text-xs font-bold uppercase text-ink">
+                Voice Tutor (Samvaad)
+              </h3>
               <p className="text-xs text-ink-muted">
                 {voiceEngineLabel || '3-turn spoken Socratic recall drill'}
               </p>
@@ -227,20 +229,20 @@ export function DojoExtensions({
             type="button"
             disabled={isLoadingVoice}
             onClick={() => void handleStartVoiceTutor()}
-            className="studio-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs cursor-pointer"
+            className="poster-btn-ghost inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] uppercase cursor-pointer"
           >
             {isLoadingVoice ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
               <Bot className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            <span>{turns ? 'Restart drill' : 'Start drill'}</span>
+            <span>{turns ? 'Restart' : 'Start drill'}</span>
           </button>
         </div>
 
         {activeTurn && (
-          <div className="mt-4 rounded-xl border border-line bg-paper p-4">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-ink-muted">
+          <div className="mt-4 border border-ink bg-bone p-4">
+            <div className="flex items-center justify-between font-mono text-[11px] font-semibold uppercase text-ink-muted">
               <span>
                 Turn {activeTurn.step}/{turns!.length} · {activeTurn.targetConcept}
               </span>
@@ -264,15 +266,15 @@ export function DojoExtensions({
               {activeTurn.prompt}
             </p>
             {showHint && (
-              <p className="mt-2 rounded-lg bg-saffron-soft px-3 py-2 text-xs text-ink">
+              <p className="mt-2 border border-ink bg-poster px-3 py-2 text-xs text-ink">
                 {activeTurn.hint}
               </p>
             )}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
               <button
                 type="button"
                 onClick={() => setShowHint((v) => !v)}
-                className="text-xs font-semibold text-saffron hover:underline cursor-pointer"
+                className="font-semibold uppercase text-vermilion hover:underline cursor-pointer"
               >
                 {showHint ? 'Hide hint' : 'Reveal hint'}
               </button>
@@ -289,9 +291,9 @@ export function DojoExtensions({
                     rate: 1.0,
                   });
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-ink hover:text-saffron cursor-pointer"
+                className="inline-flex items-center gap-1 font-semibold uppercase text-ink hover:text-vermilion cursor-pointer"
               >
-                <span>{turnIndex + 1 < turns!.length ? 'Next question' : 'Loop back'}</span>
+                <span>{turnIndex + 1 < turns!.length ? 'Next' : 'Loop'}</span>
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
@@ -300,21 +302,23 @@ export function DojoExtensions({
       </section>
 
       {/* Content Studio & Indus Cowork Quick Exports */}
-      <section className="studio-card-soft p-5">
+      <section className="border border-ink bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-ink">Export & Automations</h3>
+            <h3 className="font-mono text-xs font-bold uppercase text-ink">
+              Export & Automations
+            </h3>
             <p className="text-xs text-ink-muted">
-              Content Studio dubbing SRT · Indus Cowork study plan
+              Content Studio SRT · Indus Cowork MCP
             </p>
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-ink-muted">
-            <Sparkles className="h-3.5 w-3.5 text-saffron" aria-hidden="true" />
+            <Sparkles className="h-3.5 w-3.5 text-vermilion" aria-hidden="true" />
             <select
               aria-label="Token Factory model"
               value={tfModel}
               onChange={(e) => setTfModel(e.target.value as TokenFactoryModel)}
-              className="rounded-full border border-line bg-surface px-2 py-0.5 font-mono text-[11px] text-ink"
+              className="border border-ink bg-bone px-2 py-0.5 font-mono text-[11px] text-ink"
             >
               <option value="sarvam-105b">sarvam-105b</option>
               <option value="deepseek">deepseek</option>
@@ -323,12 +327,12 @@ export function DojoExtensions({
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             type="button"
             disabled={isExportingStudio}
             onClick={() => void handleExportContentStudio()}
-            className="studio-btn-secondary inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
+            className="poster-btn-ghost inline-flex items-center justify-center gap-1.5 px-3 py-2 font-mono text-[11px] uppercase cursor-pointer"
           >
             {isExportingStudio ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -342,7 +346,7 @@ export function DojoExtensions({
             type="button"
             disabled={isSendingCowork}
             onClick={() => void handleSendCowork()}
-            className="studio-btn-secondary inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
+            className="poster-btn-ghost inline-flex items-center justify-center gap-1.5 px-3 py-2 font-mono text-[11px] uppercase cursor-pointer"
           >
             {isSendingCowork ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -354,7 +358,7 @@ export function DojoExtensions({
         </div>
 
         {(studioStatus || coworkStatus) && (
-          <p className="mt-3 text-xs font-medium text-sage">
+          <p className="mt-3 font-mono text-[11px] font-semibold text-sage">
             {[studioStatus, coworkStatus].filter(Boolean).join(' · ')}
           </p>
         )}

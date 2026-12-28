@@ -37,7 +37,6 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
   const [previewCardIdx, setPreviewCardIdx] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Real-time interactive preview computed locally as the user types or uploads
   const livePreview = useMemo(() => {
     if (sourceText.trim().length < 30) return null;
     return buildChapterPackLocally({
@@ -211,7 +210,7 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
             }
           }
         } catch {
-          // Offline fallback already constructed cleanly
+          // Offline fallback ready
         }
       }
 
@@ -239,48 +238,48 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
       : null;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink cursor-pointer"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        <span>Back to Studio</span>
-      </button>
-
-      <div className="mt-4">
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-          Import a Book Chapter
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
-          Upload a book page photo, PDF, or text file via Document AI — or paste an excerpt. Watch
-          your study pack preview update live as you type.
-        </p>
+    <div className="kinetic-enter">
+      <div className="border-b border-ink bg-poster">
+        <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase text-ink hover:underline cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>(Back to Studio)</span>
+          </button>
+          <h1 className="mt-3 font-display text-3xl sm:text-5xl font-bold tracking-tight text-ink">
+            Import a Book Chapter
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
+            Upload a book page photo, PDF, or text file via Document AI — or paste an excerpt. Live
+            pack preview updates instantaneously.
+          </p>
+        </div>
       </div>
 
-      <div className="mt-7 grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
-        {/* LEFT (7 cols): Upload & Chapter Editor */}
-        <form onSubmit={(e) => void handleSubmit(e)} className="studio-card p-6 sm:p-7 lg:col-span-7">
-          <div className="paper-dot-grid rounded-xl border-[1.5px] border-dashed border-ink/35 bg-paper p-5 text-center">
-            <Upload className="mx-auto h-6 w-6 text-saffron" aria-hidden="true" />
-            <p className="mt-2 text-sm font-bold text-ink">
-              Drop in a book page photo, PDF, TXT, or Markdown file
+      <div className="mx-auto max-w-[1440px] grid grid-cols-1 lg:grid-cols-12">
+        <form onSubmit={(e) => void handleSubmit(e)} className="border-b border-ink bg-bone p-5 sm:p-7 lg:col-span-7 lg:border-b-0 lg:border-r">
+          <div className="swiss-grid-bg border border-dashed border-ink bg-surface p-5 text-center">
+            <Upload className="mx-auto h-6 w-6 text-vermilion" aria-hidden="true" />
+            <p className="mt-2 font-mono text-xs font-bold uppercase text-ink">
+              Drop in PDF, photo, TXT, or Markdown
             </p>
             <p className="mt-1 text-xs text-ink-muted">
-              Sarvam Document AI handles images & PDFs online · .txt and .md work offline
+              Sarvam Document AI handles images & PDFs online · .txt / .md work offline
             </p>
             <div className="mt-4">
               <button
                 type="button"
                 disabled={isParsing}
                 onClick={() => fileInputRef.current?.click()}
-                className="studio-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
+                className="poster-btn-ghost inline-flex items-center gap-2 px-4 py-2 font-mono text-xs uppercase cursor-pointer"
               >
                 {isParsing ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    <span>Parsing document…</span>
+                    <span>Parsing…</span>
                   </>
                 ) : (
                   <>
@@ -299,13 +298,13 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
               />
             </div>
             {fileStatus && (
-              <p className="mt-3 text-xs font-semibold text-sage">{fileStatus}</p>
+              <p className="mt-3 font-mono text-xs font-semibold text-sage">{fileStatus}</p>
             )}
           </div>
 
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="book-title" className="block text-xs font-semibold text-ink">
+              <label htmlFor="book-title" className="block font-mono text-[11px] font-bold uppercase text-ink">
                 Book title
               </label>
               <input
@@ -314,11 +313,11 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
                 value={bookTitle}
                 onChange={(e) => setBookTitle(e.target.value)}
                 placeholder="e.g., Deep Work"
-                className="mt-1.5 w-full rounded-xl border-[1.5px] border-line bg-[#FCFBFA] px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:border-ink focus:bg-surface"
+                className="mt-1.5 w-full border border-ink bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle"
               />
             </div>
             <div>
-              <label htmlFor="book-author" className="block text-xs font-semibold text-ink">
+              <label htmlFor="book-author" className="block font-mono text-[11px] font-bold uppercase text-ink">
                 Author
               </label>
               <input
@@ -327,14 +326,14 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
                 placeholder="e.g., Cal Newport"
-                className="mt-1.5 w-full rounded-xl border-[1.5px] border-line bg-[#FCFBFA] px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:border-ink focus:bg-surface"
+                className="mt-1.5 w-full border border-ink bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle"
               />
             </div>
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="chapter-title" className="block text-xs font-semibold text-ink">
+              <label htmlFor="chapter-title" className="block font-mono text-[11px] font-bold uppercase text-ink">
                 Chapter title
               </label>
               <input
@@ -343,18 +342,18 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
                 value={chapterTitle}
                 onChange={(e) => setChapterTitle(e.target.value)}
                 placeholder="e.g., Embrace Boredom"
-                className="mt-1.5 w-full rounded-xl border-[1.5px] border-line bg-[#FCFBFA] px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:border-ink focus:bg-surface"
+                className="mt-1.5 w-full border border-ink bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle"
               />
             </div>
             <div>
-              <label htmlFor="target-lang" className="block text-xs font-semibold text-ink">
+              <label htmlFor="target-lang" className="block font-mono text-[11px] font-bold uppercase text-ink">
                 Explanation language
               </label>
               <select
                 id="target-lang"
                 value={language}
                 onChange={(e) => setLanguage(e.target.value as LanguageCode)}
-                className="mt-1.5 w-full rounded-xl border-[1.5px] border-line bg-[#FCFBFA] px-3.5 py-2.5 text-sm text-ink focus:border-ink focus:bg-surface"
+                className="mt-1.5 w-full border border-ink bg-surface px-3.5 py-2.5 text-sm text-ink"
               >
                 {SUPPORTED_LANGUAGES.map((lang) => (
                   <option key={lang.code} value={lang.code}>
@@ -366,11 +365,11 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
           </div>
 
           <div className="mt-4">
-            <div className="flex items-center justify-between">
-              <label htmlFor="chapter-text" className="text-xs font-semibold text-ink">
+            <div className="flex items-center justify-between font-mono text-[11px]">
+              <label htmlFor="chapter-text" className="font-bold uppercase text-ink">
                 Chapter excerpt or highlights
               </label>
-              <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
+              <span className="text-ink-subtle tabular-nums">
                 {sourceText.trim().length} chars
               </span>
             </div>
@@ -383,15 +382,12 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
                 if (sourceKind === 'seed') setSourceKind('paste');
               }}
               placeholder="Paste a chapter excerpt, Kindle highlights, or scanned text here…"
-              className="mt-1.5 w-full rounded-xl border-[1.5px] border-line bg-[#FCFBFA] p-3.5 text-sm leading-relaxed text-ink placeholder:text-ink-subtle focus:border-ink focus:bg-surface"
+              className="mt-1.5 w-full border border-ink bg-surface p-3.5 text-sm leading-relaxed text-ink placeholder:text-ink-subtle"
             />
           </div>
 
           {error && (
-            <div
-              role="alert"
-              className="mt-4 rounded-xl border-[1.5px] border-crimson bg-[#FEF2F2] px-4 py-3 text-xs font-semibold text-crimson"
-            >
+            <div role="alert" className="mt-4 border border-crimson bg-[#FEF2F2] px-4 py-3 font-mono text-xs font-semibold text-crimson">
               {error}
             </div>
           )}
@@ -407,7 +403,7 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
                 setError('');
                 setPreviewCardIdx(0);
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-saffron hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase text-vermilion hover:underline cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Fill sample excerpt</span>
@@ -416,12 +412,12 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
             <button
               type="submit"
               disabled={isGenerating}
-              className="studio-btn-primary inline-flex items-center gap-2 px-6 py-2.5 text-sm whitespace-nowrap cursor-pointer"
+              className="poster-btn-vermilion inline-flex items-center gap-2 px-6 py-2.5 font-mono text-xs uppercase tracking-wide whitespace-nowrap cursor-pointer"
             >
               {isGenerating ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <span>Building chapter pack…</span>
+                  <span>Building…</span>
                 </>
               ) : (
                 <>
@@ -433,31 +429,26 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
           </div>
         </form>
 
-        {/* RIGHT (5 cols): Live Interactive Study Pack Preview */}
-        <aside className="studio-card-soft overflow-hidden p-6 lg:col-span-5">
-          <div className="flex items-center justify-between gap-2 border-b border-line pb-3.5">
+        <aside className="bg-surface p-5 sm:p-7 lg:col-span-5">
+          <div className="flex items-center justify-between gap-2 border-b border-ink pb-3.5">
             <div>
-              <h2 className="font-display text-lg font-semibold text-ink">
-                Live Pack Preview
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Updates instantly as you paste or edit
-              </p>
+              <h2 className="font-mono text-xs font-bold uppercase text-ink">Live Pack Preview</h2>
+              <p className="text-xs text-ink-muted">Updates instantaneously as you edit</p>
             </div>
-            <span className="rounded-full bg-stone-soft px-2.5 py-1 text-[11px] font-semibold text-ink-muted">
+            <span className="border border-ink bg-poster px-2.5 py-1 font-mono text-[11px] font-bold uppercase text-ink">
               {SUPPORTED_LANGUAGES.find((l) => l.code === language)?.label}
             </span>
           </div>
 
           {!livePreview ? (
-            <div className="paper-dot-grid mt-5 flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-dashed border-line p-6 text-center">
-              <BookOpen className="h-8 w-8 text-ink-subtle" aria-hidden="true" />
-              <p className="mt-3 text-sm font-semibold text-ink">
-                Paste 30+ characters to preview
+            <div className="swiss-grid-bg mt-5 flex min-h-[300px] flex-col items-center justify-center border border-dashed border-ink bg-bone p-6 text-center">
+              <BookOpen className="h-8 w-8 text-ink" aria-hidden="true" />
+              <p className="mt-3 font-mono text-xs font-bold uppercase text-ink">
+                Paste 30+ chars to preview
               </p>
               <p className="mt-1 max-w-xs text-xs text-ink-muted">
-                Granth will extract anchor concepts, draft a summary, and build sample flashcards
-                in real time — even while offline.
+                Granth extracts anchor concepts, summarizes, and generates sample flashcards in
+                real time — even offline.
               </p>
               <button
                 type="button"
@@ -468,33 +459,33 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
                   setSourceText(SAMPLE_EXCERPT);
                   setError('');
                 }}
-                className="studio-btn-secondary mt-5 px-4 py-2 text-xs cursor-pointer"
+                className="poster-btn-ghost mt-5 px-4 py-2 font-mono text-xs uppercase cursor-pointer"
               >
-                Try with Deep Work sample
+                Try Deep Work sample
               </button>
             </div>
           ) : (
             <div className="mt-5 space-y-5">
-              {/* Quick metrics */}
-              <div className="flex flex-wrap items-center gap-4 text-xs text-ink-muted">
-                <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                  <Clock className="h-3.5 w-3.5 text-saffron" aria-hidden="true" />
+              <div className="flex flex-wrap items-center gap-4 font-mono text-xs text-ink">
+                <span className="inline-flex items-center gap-1.5 tabular-nums">
+                  <Clock className="h-3.5 w-3.5 text-vermilion" aria-hidden="true" />
                   {livePreview.chapter.readingMinutes} min read
                 </span>
-                <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                <span className="inline-flex items-center gap-1.5 tabular-nums">
                   <Layers className="h-3.5 w-3.5 text-cobalt" aria-hidden="true" />
                   {livePreview.draftCards.length} draft cards
                 </span>
               </div>
 
-              {/* Extracted concepts */}
               <div>
-                <p className="text-xs font-semibold text-ink">Extracted Anchor Concepts</p>
+                <p className="font-mono text-[11px] font-bold uppercase text-ink">
+                  Extracted Anchor Concepts
+                </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {livePreview.chapter.keyConcepts.map((c) => (
                     <span
                       key={c.id}
-                      className="rounded-full border border-saffron/30 bg-saffron-soft px-3 py-1 text-xs font-semibold text-saffron"
+                      className="border border-ink bg-poster px-2.5 py-1 font-mono text-[11px] font-bold text-ink"
                     >
                       {c.term}
                     </span>
@@ -502,43 +493,41 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
                 </div>
               </div>
 
-              {/* Summary excerpt */}
-              <div className="rounded-xl border border-line bg-paper p-3.5">
-                <p className="text-[11px] font-semibold text-ink-muted">Draft Summary</p>
+              <div className="border border-ink bg-bone p-3.5">
+                <p className="font-mono text-[10px] font-bold uppercase text-ink-muted">Draft Summary</p>
                 <p className="mt-1.5 line-clamp-4 text-xs leading-relaxed text-ink">
                   {previewTranslation?.summary}
                 </p>
               </div>
 
-              {/* Interactive draft flashcard peek */}
               {previewCard && (
-                <div className="rounded-xl border-[1.5px] border-ink bg-surface p-4 shadow-[0_3px_0_0_rgba(24,24,27,0.88)]">
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-ink-muted">
-                    <span>Draft Flashcard · {previewCard.conceptTerm}</span>
+                <div className="border border-ink bg-surface p-4">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[11px] font-semibold uppercase text-ink-muted">
+                    <span>Draft Card · {previewCard.conceptTerm}</span>
                     {livePreview.draftCards.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setPreviewCardIdx((i) => i + 1)}
-                        className="text-saffron hover:underline cursor-pointer"
+                        className="text-vermilion hover:underline cursor-pointer"
                       >
                         Next ({(previewCardIdx % livePreview.draftCards.length) + 1}/
                         {livePreview.draftCards.length})
                       </button>
                     )}
                   </div>
-                  <p className="mt-2 font-display text-base font-semibold leading-snug text-ink">
+                  <p className="mt-2 font-display text-base font-bold leading-snug text-ink">
                     {previewCard.front}
                   </p>
-                  <p className="mt-2 border-t border-line pt-2 text-xs leading-relaxed text-ink-muted">
+                  <p className="mt-2 border-t border-ink/20 pt-2 text-xs leading-relaxed text-ink-muted">
                     {previewCard.back}
                   </p>
                 </div>
               )}
 
-              <p className="text-[11px] text-ink-subtle">
+              <p className="font-mono text-[11px] text-ink-subtle">
                 {isOnline
-                  ? 'Clicking Generate upgrades this pack with Sarvam 105B when configured.'
-                  : 'Offline mode: this exact local study pack saves directly to your device.'}
+                  ? 'Generate upgrades this pack via Sarvam 105B when configured.'
+                  : 'Offline mode: saves this local study pack directly to IndexedDB.'}
               </p>
             </div>
           )}

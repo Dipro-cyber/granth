@@ -80,7 +80,6 @@ export function ReaderDojoView({
   const [selectedLang, setSelectedLang] = useState<LanguageCode>(initialLang);
   const [isTranslating, setIsTranslating] = useState(false);
 
-  // Audio playback & karaoke state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const [audioEngineLabel, setAudioEngineLabel] = useState<string>('');
@@ -90,7 +89,6 @@ export function ReaderDojoView({
   const audioUrlRef = useRef<string | null>(null);
   const karaokeTimerRef = useRef<number | null>(null);
 
-  // Dojo recording & scoring state
   const [transcript, setTranscript] = useState('');
   const [transcriptEngine, setTranscriptEngine] = useState<DojoAttempt['transcriptEngine']>('typed');
   const [isRecording, setIsRecording] = useState(false);
@@ -124,7 +122,6 @@ export function ReaderDojoView({
       .filter(Boolean);
   }, [activeTranslation?.audioScript, activeTranslation?.summary]);
 
-  // Live concept checklist detection as the user types or dictates
   const liveCoveredTerms = useMemo(() => {
     const clean = normalizeMatch(transcript);
     const hitSet = new Set<string>();
@@ -237,7 +234,6 @@ export function ReaderDojoView({
       if (res.ok) {
         const data = (await res.json()) as {
           fallback?: boolean;
-          engine?: string;
           summary?: string;
           audioScript?: string;
           feynmanPrompt?: string;
@@ -393,7 +389,7 @@ export function ReaderDojoView({
               }
             }
           } catch {
-            // Keep any live dictation or let user type
+            // Keep any live dictation
           } finally {
             setIsTranscribing(false);
           }
@@ -518,7 +514,7 @@ export function ReaderDojoView({
             if (data.engine === 'dictate') engine = 'dictate';
           }
         } catch {
-          // Local cleanup already applied
+          // Local cleanup applied
         }
       }
       setTranscript(cleaned);
@@ -553,7 +549,7 @@ export function ReaderDojoView({
             if (data.hint) hintText = data.hint;
           }
         } catch {
-          // Local Socratic hint already prepared
+          // Local Socratic hint ready
         }
       }
       setSocraticHint(hintText);
@@ -571,54 +567,55 @@ export function ReaderDojoView({
   const timerLabel = `${Math.min(60, elapsedSeconds)}s`;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Studio</span>
-        </button>
+    <div className="kinetic-enter">
+      {/* Flat poster subheader band */}
+      <div className="border-b border-ink bg-poster">
+        <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase text-ink hover:underline cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>(Back to Studio)</span>
+            </button>
 
-        <div className="flex items-center gap-2 text-xs text-ink-muted">
-          <Languages className="h-4 w-4 text-saffron" aria-hidden="true" />
-          <label htmlFor="reader-lang-select" className="font-semibold text-ink">
-            Language
-          </label>
-          <select
-            id="reader-lang-select"
-            value={selectedLang}
-            onChange={(e) => void handleLanguageChange(e.target.value as LanguageCode)}
-            className="rounded-full border-[1.5px] border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
-          >
-            {SUPPORTED_LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.label} ({l.nativeLabel})
-              </option>
-            ))}
-          </select>
+            <div className="flex items-center gap-2 font-mono text-xs">
+              <Languages className="h-4 w-4 text-ink" aria-hidden="true" />
+              <label htmlFor="reader-lang-select" className="font-semibold uppercase text-ink">
+                Lang
+              </label>
+              <select
+                id="reader-lang-select"
+                value={selectedLang}
+                onChange={(e) => void handleLanguageChange(e.target.value as LanguageCode)}
+                className="border border-ink bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink"
+              >
+                {SUPPORTED_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.label} ({l.nativeLabel})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <p className="mt-4 font-mono text-xs uppercase text-ink-muted">
+            {chapter.bookTitle} · {chapter.author} · {chapter.readingMinutes} min read
+            {chapter.translations[selectedLang] ? '' : ' · showing English base'}
+          </p>
+          <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold tracking-tight text-ink">
+            {chapter.chapterTitle}
+          </h1>
         </div>
       </div>
 
-      {/* Chapter header */}
-      <div className="mt-5">
-        <p className="text-xs font-medium text-ink-muted">
-          {chapter.bookTitle} · {chapter.author} · {chapter.readingMinutes} min read
-          {chapter.translations[selectedLang] ? '' : ' · showing English base'}
-        </p>
-        <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-          {chapter.chapterTitle}
-        </h1>
-      </div>
-
-      {/* Two-zone Reader + Live Feynman Dojo */}
-      <div className="mt-7 grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
-        {/* LEFT (7 cols): Interactive Karaoke Audio Brief & Takeaways */}
-        <div className="space-y-6 lg:col-span-7">
-          {/* Audio Brief Studio Card */}
-          <section className="studio-card overflow-hidden p-5 sm:p-6">
+      {/* Hairline-divided 2-zone workspace */}
+      <div className="mx-auto max-w-[1440px] grid grid-cols-1 lg:grid-cols-12">
+        {/* LEFT (7 cols) */}
+        <div className="space-y-6 border-b border-ink p-4 sm:p-6 lg:col-span-7 lg:border-b-0 lg:border-r">
+          <section className="border border-ink bg-surface p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <button
@@ -626,7 +623,7 @@ export function ReaderDojoView({
                   onClick={() => void handleToggleAudio()}
                   disabled={isLoadingAudio}
                   aria-label={isPlaying ? 'Pause audio brief' : 'Play audio brief'}
-                  className="studio-btn-primary flex h-12 w-12 items-center justify-center rounded-full shrink-0 cursor-pointer"
+                  className="poster-btn-vermilion flex h-12 w-12 items-center justify-center shrink-0 cursor-pointer"
                 >
                   {isLoadingAudio ? (
                     <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
@@ -637,7 +634,7 @@ export function ReaderDojoView({
                   )}
                 </button>
                 <div>
-                  <h2 className="text-base font-bold text-ink">
+                  <h2 className="font-mono text-xs font-bold uppercase text-ink">
                     Audio Brief ({SUPPORTED_LANGUAGES.find((l) => l.code === selectedLang)?.label})
                   </h2>
                   <p className="text-xs text-ink-muted">
@@ -650,13 +647,11 @@ export function ReaderDojoView({
               </div>
 
               <div className="flex items-center gap-3">
-                <div className="flex h-6 items-center gap-0.5" aria-hidden="true">
+                <div className="flex h-6 items-end gap-0.5" aria-hidden="true">
                   {[0, 120, 240, 80, 180].map((delay, idx) => (
                     <span
                       key={idx}
-                      className={`w-1 rounded-full bg-saffron ${
-                        isPlaying ? 'audio-wave-bar h-5' : 'h-2 opacity-35'
-                      }`}
+                      className={`w-1 bg-ink ${isPlaying ? 'audio-wave-bar h-5' : 'h-2 opacity-30'}`}
                       style={isPlaying ? { animationDelay: `${delay}ms` } : undefined}
                     />
                   ))}
@@ -672,7 +667,7 @@ export function ReaderDojoView({
                     setPlaybackRate(rate);
                     if (audioRef.current) audioRef.current.playbackRate = rate;
                   }}
-                  className="rounded-full border border-line bg-stone-soft px-2.5 py-1 font-mono text-xs font-semibold text-ink tabular-nums"
+                  className="border border-ink bg-bone px-2 py-1 font-mono text-xs font-semibold text-ink tabular-nums"
                 >
                   <option value={0.85}>0.85x</option>
                   <option value={1}>1.0x</option>
@@ -682,23 +677,21 @@ export function ReaderDojoView({
               </div>
             </div>
 
-            {/* Scrubber bar */}
             <div className="mt-5 flex items-center gap-3">
-              <div className="h-2 flex-1 overflow-hidden rounded-full border border-line bg-stone-soft">
+              <div className="h-2.5 flex-1 border border-ink bg-bone">
                 <div
-                  className="h-full rounded-full bg-saffron transition-all duration-300"
+                  className="h-full bg-vermilion transition-all duration-300"
                   style={{ width: `${audioProgressPct}%` }}
                 />
               </div>
-              <span className="font-mono text-xs font-medium text-ink-muted tabular-nums">
+              <span className="font-mono text-xs font-semibold text-ink tabular-nums">
                 {activeSentenceIdx + 1}/{Math.max(1, sentences.length)}
               </span>
             </div>
 
-            {/* Clickable karaoke sentences */}
-            <div className="mt-4 space-y-1.5 rounded-xl border border-line bg-[#FCFBFA] p-3">
-              <p className="px-2 pb-1 text-[11px] font-medium text-ink-subtle">
-                Click any sentence to highlight or jump audio playback
+            <div className="mt-4 divide-y divide-ink/15 border border-ink bg-bone">
+              <p className="px-3.5 py-2 font-mono text-[10px] uppercase text-ink-subtle">
+                Click any sentence to jump audio playback
               </p>
               {sentences.map((sentence, idx) => {
                 const active = idx === activeSentenceIdx;
@@ -707,10 +700,10 @@ export function ReaderDojoView({
                     key={idx}
                     type="button"
                     onClick={() => void handleToggleAudio(idx)}
-                    className={`block w-full rounded-lg px-3 py-2 text-left text-sm leading-relaxed transition-all cursor-pointer ${
+                    className={`block w-full px-3.5 py-2.5 text-left text-sm leading-relaxed transition-colors cursor-pointer ${
                       active
-                        ? 'bg-saffron-soft font-medium text-ink ring-1 ring-saffron/35'
-                        : 'text-ink-muted hover:bg-stone-soft/80 hover:text-ink'
+                        ? 'bg-poster font-semibold text-ink'
+                        : 'text-ink-muted hover:bg-surface hover:text-ink'
                     }`}
                   >
                     {sentence}
@@ -720,12 +713,11 @@ export function ReaderDojoView({
             </div>
           </section>
 
-          {/* Core Summary & Key Takeaways */}
-          <section className="studio-card-soft p-6">
+          <section className="border border-ink bg-surface p-6">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-ink">Core Summary</h2>
+              <h2 className="font-mono text-xs font-bold uppercase text-ink">Core Summary</h2>
               {isTranslating && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-cobalt">
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs text-cobalt">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   Translating with Mayura…
                 </span>
@@ -735,11 +727,11 @@ export function ReaderDojoView({
               {activeTranslation.summary}
             </p>
 
-            <h3 className="mt-6 text-sm font-bold text-ink">Key Takeaways</h3>
-            <ul className="mt-3 space-y-2.5">
+            <h3 className="mt-6 font-mono text-xs font-bold uppercase text-ink">Key Takeaways</h3>
+            <ul className="mt-3 divide-y divide-ink/15 border-t border-ink">
               {activeTranslation.takeaways.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-3 text-sm leading-relaxed text-ink-muted">
-                  <span className="mt-0.5 font-mono text-xs font-semibold text-saffron tabular-nums shrink-0">
+                <li key={idx} className="flex items-start gap-3 py-3 text-sm leading-relaxed text-ink-muted">
+                  <span className="font-mono text-xs font-bold text-vermilion tabular-nums shrink-0">
                     0{idx + 1}
                   </span>
                   <span>{item}</span>
@@ -748,15 +740,14 @@ export function ReaderDojoView({
             </ul>
           </section>
 
-          {/* Anchor Concepts */}
           <section>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-ink">Anchor Concepts</h2>
+              <h2 className="font-mono text-xs font-bold uppercase text-ink">Anchor Concepts</h2>
               <span className="font-mono text-xs text-ink-muted tabular-nums">
-                {liveCoveredTerms.size}/{chapter.keyConcepts.length} spotted in draft
+                [{liveCoveredTerms.size}/{chapter.keyConcepts.length} spotted]
               </span>
             </div>
-            <div className="mt-3 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div className="mt-3 grid grid-cols-1 gap-0 border-l border-t border-ink sm:grid-cols-2">
               {chapter.keyConcepts.map((c) => {
                 const liveHit = liveCoveredTerms.has(c.term);
                 const scoredHit = latestResult?.coveredConcepts.includes(c.term);
@@ -764,18 +755,16 @@ export function ReaderDojoView({
                 return (
                   <div
                     key={c.id}
-                    className={`rounded-xl border-[1.5px] p-4 transition-all ${
-                      highlighted
-                        ? 'border-sage bg-sage-soft/60'
-                        : 'border-line bg-surface'
+                    className={`border-b border-r border-ink p-4 transition-colors ${
+                      highlighted ? 'bg-sage-soft' : 'bg-surface'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-ink">{c.term}</h3>
+                      <h3 className="font-mono text-xs font-bold uppercase text-ink">{c.term}</h3>
                       {highlighted && (
                         <CheckCircle2
                           className="h-4 w-4 text-sage shrink-0"
-                          aria-label={liveHit ? 'Detected in your draft' : 'Covered in latest recap'}
+                          aria-label={liveHit ? 'Detected in draft' : 'Covered in recap'}
                         />
                       )}
                     </div>
@@ -789,36 +778,35 @@ export function ReaderDojoView({
           </section>
         </div>
 
-        {/* RIGHT (5 cols): Live 60s Feynman Dojo & Prism Spectrum */}
-        <aside className="space-y-6 lg:col-span-5">
-          <section className="studio-card p-5 sm:p-6">
+        {/* RIGHT (5 cols) */}
+        <aside className="space-y-6 p-4 sm:p-6 lg:col-span-5">
+          <section className="border border-ink bg-surface p-5 sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-xl font-semibold text-ink">
-                  60-Second Feynman Dojo
+                <h2 className="font-display text-xl font-bold text-ink">
+                  60s Feynman Dojo
                 </h2>
-                <p className="mt-0.5 text-xs text-ink-muted">
-                  Teach it back aloud or in writing
+                <p className="font-mono text-[11px] uppercase text-ink-muted">
+                  Teach back aloud or in writing
                 </p>
               </div>
               <LiveRecallRing
                 percent={ringPct}
-                size={52}
-                strokeWidth={5}
+                size={48}
                 label={timerLabel}
                 colorClass={isRecording ? 'stroke-crimson' : 'stroke-saffron'}
               />
             </div>
 
-            <p className="mt-4 rounded-xl border border-line bg-stone-soft/70 p-3.5 text-sm leading-relaxed text-ink">
+            <p className="mt-4 border border-ink bg-poster p-3.5 text-sm font-medium leading-relaxed text-ink">
               {activeTranslation.feynmanPrompt}
             </p>
 
-            {/* Real-time concept checklist chips */}
+            {/* Real-time concept detector */}
             <div className="mt-4">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-ink-muted">
+              <div className="flex items-center justify-between font-mono text-[11px] font-semibold uppercase text-ink-muted">
                 <span>Live concept detector</span>
-                <span className="font-mono tabular-nums text-ink">{liveCoveragePct}%</span>
+                <span className="tabular-nums text-ink">{liveCoveragePct}%</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {chapter.keyConcepts.map((c) => {
@@ -826,10 +814,8 @@ export function ReaderDojoView({
                   return (
                     <span
                       key={c.id}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
-                        hit
-                          ? 'border-sage bg-sage-soft text-sage'
-                          : 'border-line bg-paper text-ink-muted'
+                      className={`inline-flex items-center gap-1 border border-ink px-2 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                        hit ? 'bg-sage text-white border-sage' : 'bg-bone text-ink-muted'
                       }`}
                     >
                       {hit && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
@@ -840,25 +826,25 @@ export function ReaderDojoView({
               </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void handleToggleRecording()}
-                className={`inline-flex items-center gap-2 rounded-full border-[1.5px] border-ink px-4 py-2 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 border border-ink px-3.5 py-2 font-mono text-[11px] font-semibold uppercase transition-colors cursor-pointer whitespace-nowrap ${
                   isRecording
-                    ? 'bg-crimson text-white shadow-[0_2px_0_0_#18181B]'
-                    : 'bg-surface text-ink shadow-[0_2px_0_0_#18181B] hover:bg-stone-soft'
+                    ? 'bg-crimson text-white'
+                    : 'bg-ink text-poster hover:bg-vermilion hover:text-white'
                 }`}
               >
                 {isRecording ? (
                   <>
                     <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Stop recording</span>
+                    <span>Stop</span>
                   </>
                 ) : (
                   <>
                     <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Record recap</span>
+                    <span>Record</span>
                   </>
                 )}
               </button>
@@ -875,17 +861,17 @@ export function ReaderDojoView({
                   setTranscriptEngine('typed');
                   setDojoError('');
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-saffron hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 border border-vermilion bg-transparent px-2.5 py-2 font-mono text-[11px] font-semibold uppercase text-vermilion hover:bg-vermilion hover:text-white transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Try sample answer</span>
+                <span>Sample</span>
               </button>
 
               <button
                 type="button"
                 disabled={isCleaningDictation || !transcript.trim()}
                 onClick={() => void handleCleanDictation()}
-                className="text-xs font-semibold text-cobalt hover:underline disabled:opacity-40 cursor-pointer"
+                className="border border-cobalt bg-transparent px-2.5 py-2 font-mono text-[11px] font-semibold uppercase text-cobalt hover:bg-cobalt hover:text-white transition-colors disabled:opacity-40 cursor-pointer whitespace-nowrap"
               >
                 {isCleaningDictation ? 'Cleaning…' : 'Clean fillers'}
               </button>
@@ -894,28 +880,28 @@ export function ReaderDojoView({
                 type="button"
                 disabled={isLoadingHint}
                 onClick={() => void handleGetSocraticHint()}
-                className="text-xs font-semibold text-ink-muted hover:text-ink cursor-pointer"
+                className="poster-btn-ghost px-2.5 py-2 font-mono text-[11px] font-semibold uppercase cursor-pointer whitespace-nowrap"
               >
                 {isLoadingHint ? 'Thinking…' : 'Socratic hint'}
               </button>
             </div>
 
             {socraticHint && (
-              <div className="mt-3 rounded-xl border border-cobalt/25 bg-cobalt-soft px-3.5 py-2.5 text-xs leading-relaxed text-ink">
-                <span className="font-semibold text-cobalt">Token Factory hint: </span>
+              <div className="mt-3 border border-ink bg-cobalt-soft px-3.5 py-2.5 text-xs leading-relaxed text-ink">
+                <span className="font-mono font-bold uppercase text-cobalt">Token Factory hint: </span>
                 {socraticHint}
               </div>
             )}
 
             {isTranscribing && (
-              <p className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-cobalt">
+              <p className="mt-3 inline-flex items-center gap-2 font-mono text-xs text-cobalt">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                 Transcribing speech with Saaras…
               </p>
             )}
 
             <div className="mt-4">
-              <label htmlFor="dojo-transcript" className="block text-xs font-semibold text-ink">
+              <label htmlFor="dojo-transcript" className="block font-mono text-[11px] font-bold uppercase text-ink">
                 Your recap transcript
               </label>
               <textarea
@@ -927,12 +913,12 @@ export function ReaderDojoView({
                   setTranscriptEngine('typed');
                 }}
                 placeholder="Explain the chapter like you are teaching a friend…"
-                className="mt-1.5 w-full rounded-xl border-[1.5px] border-line bg-[#FCFBFA] p-3 text-sm leading-relaxed text-ink placeholder:text-ink-subtle focus:border-ink focus:bg-surface"
+                className="mt-1.5 w-full border border-ink bg-bone p-3 text-sm leading-relaxed text-ink placeholder:text-ink-subtle focus:bg-surface"
               />
             </div>
 
             {dojoError && (
-              <p role="alert" className="mt-3 text-xs font-semibold text-crimson">
+              <p role="alert" className="mt-3 font-mono text-xs font-semibold text-crimson">
                 {dojoError}
               </p>
             )}
@@ -941,7 +927,7 @@ export function ReaderDojoView({
               type="button"
               onClick={() => void handleScoreRecap()}
               disabled={isScoring}
-              className="studio-btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 py-2.5 text-sm cursor-pointer"
+              className="poster-btn-vermilion mt-4 inline-flex w-full items-center justify-center gap-2 py-2.5 font-mono text-xs uppercase tracking-wide cursor-pointer"
             >
               {isScoring ? (
                 <>
@@ -957,28 +943,22 @@ export function ReaderDojoView({
             </button>
           </section>
 
-          {/* Calibrated Probability Score Card (Sarvam Prism shape) */}
           {latestResult && (
-            <section className="studio-card-soft p-6" aria-live="polite">
-              <div className="flex items-start justify-between gap-4">
+            <section className="border border-ink bg-surface p-6" aria-live="polite">
+              <div className="flex items-start justify-between gap-4 border-b border-ink pb-4">
                 <div>
-                  <p className="text-xs font-medium text-ink-muted">
+                  <p className="font-mono text-[10px] font-semibold uppercase text-ink-muted">
                     {latestResult.scoringEngine === 'sarvam-prism'
                       ? 'Sarvam Prism decision rubric'
                       : 'Local offline rubric · queued for Prism'}
                   </p>
-                  <h3 className="mt-1 font-display text-2xl font-semibold text-ink">
+                  <h3 className="mt-1 font-display text-2xl font-bold text-ink">
                     {latestResult.verdict}
                   </h3>
                 </div>
-                <LiveRecallRing
-                  percent={latestResult.overallScore}
-                  size={56}
-                  strokeWidth={6}
-                />
+                <LiveRecallRing percent={latestResult.overallScore} size={52} />
               </div>
 
-              {/* Verdict Probabilities */}
               <div className="mt-5 space-y-2.5">
                 {latestResult.probabilities.map((p) => {
                   const pct = Math.round(p.probability * 100);
@@ -986,19 +966,17 @@ export function ReaderDojoView({
                     p.label === 'Ready to teach'
                       ? 'bg-sage'
                       : p.label === 'Partial recall'
-                      ? 'bg-amber-warm'
+                      ? 'bg-vermilion'
                       : 'bg-crimson';
                   return (
                     <div key={p.label}>
-                      <div className="flex items-center justify-between text-xs font-medium">
+                      <div className="flex items-center justify-between font-mono text-xs font-semibold">
                         <span className="text-ink">{p.label}</span>
-                        <span className="font-mono font-semibold text-ink tabular-nums">
-                          {pct}%
-                        </span>
+                        <span className="tabular-nums text-ink">{pct}%</span>
                       </div>
-                      <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-stone-soft">
+                      <div className="mt-1 h-2.5 w-full border border-ink bg-bone">
                         <div
-                          className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                          className={`h-full transition-all duration-500 ${barColor}`}
                           style={{ width: `${Math.max(2, pct)}%` }}
                         />
                       </div>
@@ -1007,13 +985,12 @@ export function ReaderDojoView({
                 })}
               </div>
 
-              {/* Dimension Breakdown */}
-              <div className="mt-6 space-y-3 border-t border-line pt-4">
+              <div className="mt-6 space-y-3 border-t border-ink pt-4">
                 {latestResult.dimensions.map((d) => (
                   <div key={d.dimension} className="text-xs">
-                    <div className="flex items-center justify-between font-semibold text-ink">
+                    <div className="flex items-center justify-between font-mono font-bold text-ink">
                       <span>{d.dimension}</span>
-                      <span className="font-mono tabular-nums text-ink-muted">
+                      <span className="tabular-nums text-ink-muted">
                         {d.score}/100 · p={d.confidence.toFixed(2)}
                       </span>
                     </div>
@@ -1022,7 +999,7 @@ export function ReaderDojoView({
                 ))}
               </div>
 
-              <p className="mt-5 rounded-xl border border-line bg-paper p-3.5 text-xs leading-relaxed text-ink">
+              <p className="mt-5 border border-ink bg-poster p-3.5 text-xs font-medium leading-relaxed text-ink">
                 {latestResult.coachingNote}
               </p>
 
@@ -1034,17 +1011,17 @@ export function ReaderDojoView({
                       onAddMissedConceptsToCards(chapter, latestResult.missedConcepts);
                       setCardsAddedBanner(true);
                     }}
-                    className="studio-btn-secondary inline-flex w-full items-center justify-center gap-1.5 py-2 text-xs cursor-pointer"
+                    className="poster-btn-ghost inline-flex w-full items-center justify-center gap-1.5 py-2 font-mono text-xs uppercase cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
                       Send {latestResult.missedConcepts.length} missed concept
-                      {latestResult.missedConcepts.length === 1 ? '' : 's'} to Flashcards
+                      {latestResult.missedConcepts.length === 1 ? '' : 's'} to Cards
                     </span>
                   </button>
                   {cardsAddedBanner && (
-                    <p className="mt-2 text-center text-xs font-medium text-sage">
-                      Added to your SM-2 flashcard queue.
+                    <p className="mt-2 text-center font-mono text-[11px] font-semibold text-sage">
+                      Added to SM-2 flashcard queue.
                     </p>
                   )}
                 </div>
@@ -1052,17 +1029,16 @@ export function ReaderDojoView({
             </section>
           )}
 
-          {/* Recent recap history */}
           {attempts.length > 0 && (
-            <section className="studio-card-soft p-5">
-              <h3 className="text-sm font-bold text-ink">Recent Recaps</h3>
-              <ul className="mt-3 divide-y divide-line">
+            <section className="border border-ink bg-surface p-5">
+              <h3 className="font-mono text-xs font-bold uppercase text-ink">Recent Recaps</h3>
+              <ul className="mt-3 divide-y divide-ink/20">
                 {attempts.slice(0, 4).map((att) => (
-                  <li key={att.id} className="flex items-center justify-between py-2.5 text-xs">
+                  <li key={att.id} className="flex items-center justify-between py-2.5 font-mono text-xs">
                     <span className="truncate pr-3 text-ink-muted">
                       {new Date(att.createdAt).toLocaleDateString()} · {att.result.verdict}
                     </span>
-                    <span className="font-mono font-semibold text-ink tabular-nums shrink-0">
+                    <span className="font-bold text-ink tabular-nums shrink-0">
                       {att.result.overallScore}%
                     </span>
                   </li>
@@ -1071,7 +1047,6 @@ export function ReaderDojoView({
             </section>
           )}
 
-          {/* Voice Agents (Samvaad), Content Studio & Indus Cowork */}
           <DojoExtensions
             chapter={chapter}
             selectedLang={selectedLang}

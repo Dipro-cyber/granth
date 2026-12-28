@@ -42,6 +42,28 @@ export default function App() {
   const [selectedChapterId, setSelectedChapterId] = useState<string>('');
   const [flashcardChapterFilter, setFlashcardChapterFilter] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string>('');
+  const [motionEnabled, setMotionEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('granth_motion_enabled');
+      if (saved === '0') return false;
+      if (saved === '1') return true;
+      return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleMotion = () => {
+    setMotionEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('granth_motion_enabled', next ? '1' : '0');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const showNotice = (msg: string) => {
     setNotice(msg);
@@ -298,21 +320,26 @@ export default function App() {
 
   if (!hydrated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-paper text-ink">
-        <p className="font-display text-lg font-medium">Loading Granth…</p>
+      <div className="flex min-h-screen items-center justify-center bg-poster text-ink">
+        <p className="font-pixel text-lg font-bold">LOADING GRANTH/01…</p>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-paper text-ink">
+    <div
+      data-motion={motionEnabled ? 'on' : 'off'}
+      className="flex min-h-screen flex-col bg-bone text-ink"
+    >
       <TopBar
         activeView={activeView}
         dueCount={dueCount}
+        motionEnabled={motionEnabled}
+        onToggleMotion={handleToggleMotion}
         onNavigate={(view) => {
           if (view === 'flashcards') setFlashcardChapterFilter(undefined);
           setActiveView(view);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo({ top: 0, behavior: motionEnabled ? 'smooth' : 'auto' });
         }}
       />
 
@@ -324,6 +351,8 @@ export default function App() {
               flashcards={state.flashcards}
               streakDays={streakDays}
               dueCardsCount={dueCount}
+              motionEnabled={motionEnabled}
+              onToggleMotion={handleToggleMotion}
               onOpenDojo={handleOpenChapter}
               onGoIngest={() => setActiveView('ingest')}
             />
@@ -373,16 +402,16 @@ export default function App() {
         )}
       </main>
 
-      <footer className="mt-12 border-t border-line bg-stone-soft/60 text-ink-muted">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 py-8 text-xs sm:flex-row sm:items-center sm:px-6">
+      <footer className="mt-auto border-t border-ink bg-ink text-poster">
+        <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-4 px-4 py-8 font-mono text-xs sm:flex-row sm:items-center sm:px-6">
           <div>
-            <span className="font-display text-lg font-semibold text-ink">Granth</span>
-            <p className="mt-1 text-ink-muted">
-              Resolution 01: Read More Books · Built for the Sarvam Year-End Hackathon
+            <span className="font-pixel text-lg font-bold text-poster">GRANTH/01</span>
+            <p className="mt-1 text-bone/75">
+              Resolution 01: Read More Books · 11/11 Sarvam AI · 10 Indian Languages
             </p>
           </div>
-          <p className="text-ink-subtle">
-            Offline-first PWA · All data stored privately on your device
+          <p className="text-bone/70 uppercase">
+            Offline-first PWA · Private IndexedDB storage
           </p>
         </div>
       </footer>
@@ -391,7 +420,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-5 z-50 max-w-sm rounded-xl border-[1.5px] border-ink bg-ink px-4 py-2.5 text-xs font-semibold text-white shadow-[0_3px_0_0_rgba(234,88,12,0.95)]"
+          className="fixed bottom-5 left-5 z-50 max-w-sm border border-poster bg-ink px-4 py-2.5 font-mono text-xs font-semibold text-poster"
         >
           {notice}
         </div>

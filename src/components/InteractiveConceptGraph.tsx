@@ -35,9 +35,9 @@ export function InteractiveConceptGraph({
   const gotItCount = displayConcepts.filter((c) => statuses[c.id] === 'got-it').length;
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Interactive SVG + HTML node playground */}
-      <div className="paper-dot-grid relative h-[250px] w-full overflow-hidden rounded-xl border-[1.5px] border-line bg-[#FCFBFA]">
+    <div className="flex flex-col gap-0 border border-ink bg-surface">
+      {/* Crisp Swiss coordinate grid playground */}
+      <div className="swiss-grid-bg relative h-[256px] w-full overflow-hidden border-b border-ink bg-surface">
         <svg
           className="pointer-events-none absolute inset-0 h-full w-full"
           viewBox="0 0 100 100"
@@ -50,12 +50,12 @@ export function InteractiveConceptGraph({
             const isSelected = activeConcept?.id === concept.id;
             const stroke =
               status === 'got-it'
-                ? '#059669'
+                ? '#0B6B44'
                 : status === 'fuzzy'
-                ? '#D97706'
+                ? '#A65A00'
                 : isSelected
-                ? '#EA580C'
-                : '#C9C4B6';
+                ? '#E63E0B'
+                : '#0A0A0A';
             return (
               <line
                 key={concept.id}
@@ -64,26 +64,24 @@ export function InteractiveConceptGraph({
                 x2={pos.x}
                 y2={pos.y}
                 stroke={stroke}
-                strokeWidth={isSelected || status === 'got-it' ? '0.9' : '0.55'}
-                strokeDasharray={status === 'unseen' && !isSelected ? '2 2' : undefined}
+                strokeWidth={isSelected || status === 'got-it' ? '0.8' : '0.4'}
+                strokeDasharray={status === 'unseen' && !isSelected ? '1.8 1.8' : undefined}
               />
             );
           })}
         </svg>
 
-        {/* Center anchor hub */}
-        <div
-          className="pointer-events-none absolute left-1/2 top-1/2 z-10 w-[138px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] border-ink bg-ink px-3.5 py-2 text-center shadow-[0_3px_0_0_rgba(234,88,12,0.9)]"
-        >
-          <p className="truncate font-display text-xs font-semibold text-white">
+        {/* Center anchor block */}
+        <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 w-[144px] -translate-x-1/2 -translate-y-1/2 border border-ink bg-ink px-3 py-2 text-center">
+          <p className="truncate font-mono text-[11px] font-bold uppercase tracking-wide text-poster">
             {centerTitle}
           </p>
-          <p className="mt-0.5 font-mono text-[10px] text-[#D4D4D8] tabular-nums">
-            {gotItCount}/{displayConcepts.length} locked
+          <p className="mt-0.5 font-mono text-[10px] text-bone tabular-nums">
+            [{gotItCount}/{displayConcepts.length} locked]
           </p>
         </div>
 
-        {/* Clickable outer concept nodes */}
+        {/* Clickable sharp-edged concept nodes */}
         {displayConcepts.map((concept, idx) => {
           const pos = NODE_POSITIONS[idx] ?? { x: 50, y: 80 };
           const status = statuses[concept.id] ?? 'unseen';
@@ -91,31 +89,27 @@ export function InteractiveConceptGraph({
 
           const toneClass =
             status === 'got-it'
-              ? 'border-sage bg-sage-soft text-sage'
+              ? 'border-sage bg-sage text-white'
               : status === 'fuzzy'
-              ? 'border-amber-warm bg-[#FFFBEB] text-amber-warm'
+              ? 'border-ink bg-poster text-ink'
               : isSelected
-              ? 'border-saffron bg-saffron-soft text-ink'
-              : 'border-ink/80 bg-white text-ink hover:border-saffron';
+              ? 'border-vermilion bg-vermilion text-white'
+              : 'border-ink bg-bone text-ink hover:bg-ink hover:text-poster';
 
           return (
             <button
               key={concept.id}
               type="button"
-              onClick={() => {
-                setSelectedId(concept.id);
-              }}
+              onClick={() => setSelectedId(concept.id)}
               style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
-              className={`absolute z-10 inline-flex max-w-[138px] sm:max-w-[205px] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border-[1.5px] px-3 py-1.5 text-left text-[11px] sm:text-xs font-semibold leading-tight shadow-[0_2px_0_0_rgba(24,24,27,0.8)] transition-all hover:scale-105 cursor-pointer ${toneClass} ${
-                isSelected ? 'ring-2 ring-saffron/35 scale-105' : ''
-              }`}
+              className={`absolute z-10 inline-flex max-w-[140px] sm:max-w-[210px] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 border px-2.5 py-1.5 text-left font-mono text-[10px] sm:text-[11px] font-semibold leading-tight transition-colors cursor-pointer ${toneClass}`}
             >
               {status === 'got-it' ? (
-                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
               ) : status === 'fuzzy' ? (
-                <HelpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <HelpCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
               ) : (
-                <Circle className="h-3 w-3 shrink-0 opacity-45" aria-hidden="true" />
+                <Circle className="h-2.5 w-2.5 shrink-0 opacity-60" aria-hidden="true" />
               )}
               <span>{concept.term}</span>
             </button>
@@ -123,14 +117,14 @@ export function InteractiveConceptGraph({
         })}
       </div>
 
-      {/* Live Inspector Drawer for selected concept node */}
+      {/* Live Concept Inspector strip */}
       {activeConcept && (
-        <div className="flex flex-col justify-between gap-3 rounded-xl border-[1.5px] border-line bg-stone-soft/75 p-4 sm:flex-row sm:items-center">
+        <div className="flex flex-col justify-between gap-3 bg-bone p-4 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-saffron">
-              Selected concept · click status to self-check
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-vermilion">
+              (Selected concept · click status to self-check)
             </p>
-            <h4 className="mt-0.5 font-display text-base font-semibold text-ink">
+            <h4 className="mt-1 font-display text-base font-bold text-ink">
               {activeConcept.term}
             </h4>
             <p className="mt-1 text-xs leading-relaxed text-ink-muted">
@@ -141,12 +135,12 @@ export function InteractiveConceptGraph({
             <button
               type="button"
               onClick={() => onCycleStatus(activeConcept.id)}
-              className={`rounded-full border-[1.5px] px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+              className={`border border-ink px-3 py-1.5 font-mono text-[11px] font-semibold uppercase whitespace-nowrap cursor-pointer transition-colors ${
                 statuses[activeConcept.id] === 'got-it'
-                  ? 'border-sage bg-sage text-white'
+                  ? 'bg-sage text-white border-sage'
                   : statuses[activeConcept.id] === 'fuzzy'
-                  ? 'border-amber-warm bg-amber-warm text-white'
-                  : 'border-ink bg-white text-ink hover:bg-saffron-soft'
+                  ? 'bg-poster text-ink'
+                  : 'bg-surface text-ink hover:bg-ink hover:text-poster'
               }`}
             >
               {statuses[activeConcept.id] === 'got-it'
@@ -158,9 +152,9 @@ export function InteractiveConceptGraph({
             <button
               type="button"
               onClick={onJumpToDojo}
-              className="studio-btn-dark px-3.5 py-1.5 text-xs whitespace-nowrap cursor-pointer"
+              className="poster-btn-ink px-3.5 py-1.5 font-mono text-[11px] uppercase whitespace-nowrap cursor-pointer"
             >
-              Recap
+              Recap →
             </button>
           </div>
         </div>

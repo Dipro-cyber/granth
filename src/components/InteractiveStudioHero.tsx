@@ -16,6 +16,7 @@ import {
   InteractiveConceptGraph,
   type ConceptStatus,
 } from './InteractiveConceptGraph';
+import { KineticPixelGlyphs } from './KineticPixelGlyphs';
 import { LiveRecallRing } from './LiveRecallRing';
 
 type SandboxTab = 'concepts' | 'audio' | 'quiz';
@@ -25,6 +26,8 @@ interface InteractiveStudioHeroProps {
   flashcards: Flashcard[];
   streakDays: number;
   dueCardsCount: number;
+  motionEnabled: boolean;
+  onToggleMotion: () => void;
   onOpenDojo: (chapterId: string) => void;
   onGoIngest: () => void;
 }
@@ -34,6 +37,8 @@ export function InteractiveStudioHero({
   flashcards,
   streakDays,
   dueCardsCount,
+  motionEnabled,
+  onToggleMotion,
   onOpenDojo,
   onGoIngest,
 }: InteractiveStudioHeroProps) {
@@ -45,10 +50,10 @@ export function InteractiveStudioHero({
   const [activeSentenceIdx, setActiveSentenceIdx] = useState(0);
   const [quizFlipped, setQuizFlipped] = useState(false);
   const [quizIndex, setQuizIndex] = useState(0);
+  const [scrollOffset, setScrollOffset] = useState(0);
   const intervalRef = useRef<number | null>(null);
 
-  const activeChapter =
-    chapters.find((c) => c.id === activeId) ?? chapters[0];
+  const activeChapter = chapters.find((c) => c.id === activeId) ?? chapters[0];
 
   const availableLangs: LanguageCode[] = useMemo(() => {
     if (!activeChapter) return ['en-IN'];
@@ -73,6 +78,19 @@ export function InteractiveStudioHero({
     [flashcards, activeChapter?.id]
   );
   const activeQuizCard = chapterCards[quizIndex % Math.max(1, chapterCards.length)];
+
+  useEffect(() => {
+    if (!motionEnabled) {
+      setScrollOffset(0);
+      return;
+    }
+    const onScroll = () => {
+      const y = Math.min(240, window.scrollY);
+      setScrollOffset(y);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [motionEnabled]);
 
   useEffect(() => {
     return () => {
@@ -165,95 +183,205 @@ export function InteractiveStudioHero({
       ? Math.round(((activeSentenceIdx + 1) / sentences.length) * 100)
       : 100;
 
+  // Giant edge-to-edge square-pixel display text shifts dynamically with sandbox mode
+  const giantDisplay =
+    tab === 'concepts'
+      ? `${String(chapters.length).padStart(2, '0')}/${String(dueCardsCount).padStart(2, '0')}`
+      : tab === 'audio'
+      ? `10:${String(sentences.length).padStart(2, '0')}`
+      : `${String(liveConfidencePct).padStart(2, '0')}%`;
+
+  const giantCaption =
+    tab === 'concepts'
+      ? '(Chapters / Due cards)'
+      : tab === 'audio'
+      ? '(Indian langs : Sentences)'
+      : '(Live mastery recall)';
+
   return (
-    <section className="border-b border-line bg-paper">
-      <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-12 lg:py-14">
-        {/* LEFT: Editorial Title + Interactive Book Switcher */}
-        <div className="lg:col-span-5">
-          <p className="text-xs font-semibold text-saffron">
-            Interactive vernacular studio · Offline-ready
-          </p>
-          <h1 className="mt-2.5 text-balance font-display text-[clamp(2.3rem,4.1vw,3.45rem)] font-semibold leading-[1.06] tracking-[-0.025em] text-ink">
-            Turn books into ideas you can teach back.
-          </h1>
-          <p className="mt-4 text-[15px] leading-relaxed text-ink-muted">
-            Pick a book below and play with its concept map, listen in Hinglish or Hindi, or flip a
-            live card — powered by Sarvam AI and cached locally for commutes.
-          </p>
-
-          {/* Interactive chapter switcher list */}
-          <div className="mt-6 space-y-2" role="listbox" aria-label="Choose a book to explore">
-            {chapters.slice(0, 3).map((ch) => {
-              const selected = ch.id === activeChapter.id;
-              return (
-                <button
-                  key={ch.id}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  onClick={() => handleSwitchChapter(ch.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl border-[1.5px] p-2.5 text-left transition-all cursor-pointer ${
-                    selected
-                      ? 'border-ink bg-surface shadow-[0_3px_0_0_rgba(24,24,27,0.9)]'
-                      : 'border-line bg-transparent hover:border-ink/40 hover:bg-surface/60'
-                  }`}
-                >
-                  <div className="h-11 w-9 shrink-0 overflow-hidden rounded-md border border-ink/20 bg-stone-soft">
-                    {ch.coverImage ? (
-                      <img
-                        src={ch.coverImage}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center">
-                        <BookOpen className="h-4 w-4 text-ink-muted" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold text-ink">{ch.bookTitle}</p>
-                    <p className="truncate text-xs text-ink-muted">{ch.chapterTitle}</p>
-                  </div>
-                  <span className="font-mono text-xs font-semibold text-ink-muted tabular-nums shrink-0 pr-1">
-                    {ch.readingMinutes}m
-                  </span>
-                </button>
-              );
-            })}
+    <>
+      {/* BAND 1: FULL-BLEED FLAT MARIGOLD POSTER HERO — RASTER/27-INSPIRED */}
+      <section className="overflow-hidden border-b border-ink bg-poster text-ink">
+        <div className="mx-auto max-w-[1440px] px-4 pt-5 pb-6 sm:px-6">
+          {/* Corner editorial anchors */}
+          <div className="flex flex-wrap items-start justify-between gap-4 text-sm font-medium leading-tight">
+            <div>
+              <p className="font-display font-semibold">Resolution 01 / Read More Books</p>
+              <p className="text-ink-muted">10 Indian languages + Hinglish & English</p>
+              <p className="text-ink-muted">Offline-first PWA · IndexedDB + SM-2</p>
+            </div>
+            <div className="flex w-full items-center justify-between gap-4 text-right font-mono text-xs md:w-auto md:justify-end">
+              <button
+                type="button"
+                onClick={onToggleMotion}
+                className="md:hidden underline underline-offset-4 cursor-pointer"
+              >
+                (Motion: {motionEnabled ? 'on' : 'off'})
+              </button>
+              <div className="tabular-nums">
+                <p className="font-semibold">11/11 SARVAM</p>
+                <p className="text-ink-muted">
+                  {streakDays}D STREAK · {dueCardsCount} DUE
+                </p>
+              </div>
+            </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onOpenDojo(activeChapter.id)}
-              className="studio-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm whitespace-nowrap cursor-pointer"
-            >
-              <span>Open 60s Feynman Dojo</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={onGoIngest}
-              className="studio-btn-secondary inline-flex items-center gap-2 px-5 py-2.5 text-sm whitespace-nowrap cursor-pointer"
-            >
-              <span>Scan / Import</span>
-            </button>
+          {/* GIANT KINETIC SQUARE-PIXEL CENTERPIECE */}
+          <div className="my-4 sm:my-6">
+            <KineticPixelGlyphs
+              text={giantDisplay}
+              motionEnabled={motionEnabled}
+              caption={giantCaption}
+            />
+            <div className="mt-1 flex items-center justify-between font-mono text-[11px] uppercase tracking-wide text-ink">
+              <span>{giantCaption}</span>
+              <span className="hidden sm:inline">(Move cursor across glyphs · click to scatter)</span>
+            </div>
           </div>
 
-          <p className="mt-5 text-xs text-ink-subtle tabular-nums">
-            {streakDays}-day streak · {dueCardsCount} flashcards due · {chapters.length} chapters cached on device
-          </p>
+          {/* Asymmetric bottom-pinned Swiss poster thesis with scroll offset */}
+          <div className="mt-6 flex flex-col justify-between gap-6 border-t border-ink pt-5 lg:flex-row lg:items-end">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenDojo(activeChapter.id)}
+                className="poster-btn-ink inline-flex items-center gap-2 px-5 py-2.5 font-mono text-xs uppercase tracking-wide whitespace-nowrap cursor-pointer"
+              >
+                <span>Open 60s Feynman Dojo</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={onGoIngest}
+                className="poster-btn-ghost px-5 py-2.5 font-mono text-xs uppercase tracking-wide whitespace-nowrap cursor-pointer"
+              >
+                Scan / Import
+              </button>
+            </div>
+
+            <h1
+              style={
+                motionEnabled
+                  ? {
+                      transform: `translateX(${-scrollOffset * 0.14}px)`,
+                      transition: 'transform 120ms linear',
+                    }
+                  : undefined
+              }
+              className="max-w-2xl text-right font-display text-[clamp(1.35rem,2.6vw,2.15rem)] font-medium leading-[1.14] tracking-[-0.02em] text-ink"
+            >
+              Turn dense book chapters into ideas you can listen to, map, and teach back in 60 seconds.
+            </h1>
+          </div>
         </div>
+      </section>
 
-        {/* RIGHT: Live Interactive Studio Workbench */}
-        <div className="lg:col-span-7">
-          <div className="studio-card overflow-hidden p-5 sm:p-6">
-            {/* Workbench Header: Mode tabs + Live Recall Ring */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-4">
+      {/* Thin stark black marquee strip */}
+      <div className="overflow-hidden border-b border-ink bg-ink py-2 text-poster">
+        <div className="marquee-track font-mono text-[11px] uppercase tracking-[0.14em]">
+          {Array.from({ length: 2 }).map((_, loopIdx) => (
+            <div key={loopIdx} className="flex items-center gap-8 pr-8 whitespace-nowrap">
+              <span>DOCUMENT AI</span>
+              <span>/</span>
+              <span>SARVAM 105B</span>
+              <span>/</span>
+              <span>TOKEN FACTORY</span>
+              <span>/</span>
+              <span>MAYURA TRANSLATE</span>
+              <span>/</span>
+              <span>BULBUL TTS</span>
+              <span>/</span>
+              <span>CONTENT STUDIO</span>
+              <span>/</span>
+              <span>SAARAS STT</span>
+              <span>/</span>
+              <span>DICTATE</span>
+              <span>/</span>
+              <span>VOICE AGENTS</span>
+              <span>/</span>
+              <span>SARVAM PRISM</span>
+              <span>/</span>
+              <span>INDUS COWORK</span>
+              <span>/</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* BAND 2: FULL-BLEED COLOR FLIP — BONE PAPER INTERACTIVE WORKBENCH */}
+      <section className="border-b border-ink bg-bone">
+        <div className="mx-auto grid max-w-[1440px] grid-cols-1 lg:grid-cols-12">
+          {/* LEFT RAIL: Stark Book Switcher Index */}
+          <div className="border-b border-ink p-4 sm:p-6 lg:col-span-4 lg:border-b-0 lg:border-r">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              (01 / Active book selector)
+            </p>
+            <div className="mt-4 divide-y divide-ink border border-ink bg-surface" role="listbox" aria-label="Choose a book to explore">
+              {chapters.slice(0, 3).map((ch, idx) => {
+                const selected = ch.id === activeChapter.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    onClick={() => handleSwitchChapter(ch.id)}
+                    className={`poster-invert-hover flex w-full items-center gap-3 p-3 text-left cursor-pointer ${
+                      selected
+                        ? 'bg-ink text-poster'
+                        : 'bg-surface text-ink hover:bg-poster'
+                    }`}
+                  >
+                    <span className="font-mono text-xs font-semibold tabular-nums opacity-70 shrink-0">
+                      0{idx + 1}
+                    </span>
+                    <div className="h-11 w-9 shrink-0 overflow-hidden border border-current bg-stone-soft">
+                      {ch.coverImage ? (
+                        <img
+                          src={ch.coverImage}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center">
+                          <BookOpen className="h-4 w-4" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold">{ch.bookTitle}</p>
+                      <p className={`truncate text-xs ${selected ? 'text-bone/80' : 'text-ink-muted'}`}>
+                        {ch.chapterTitle}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[11px] tabular-nums shrink-0">
+                      {ch.readingMinutes}m
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-5 flex items-center justify-between border border-ink bg-poster p-3.5">
+              <div>
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-wide text-ink">
+                  Interactive recall
+                </p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Toggle concepts or flip cards to shift live score.
+                </p>
+              </div>
+              <LiveRecallRing percent={liveConfidencePct} size={46} />
+            </div>
+          </div>
+
+          {/* RIGHT WORKBENCH: Mode Tabs + Live Sandbox Canvas */}
+          <div className="p-4 sm:p-6 lg:col-span-8">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink pb-4">
               <div
-                className="inline-flex max-w-full items-center gap-0.5 rounded-full border border-line bg-stone-soft p-0.5 sm:gap-1 sm:p-1"
+                className="flex flex-wrap items-center gap-1"
                 role="tablist"
                 aria-label="Interactive preview modes"
               >
@@ -276,29 +404,25 @@ export function InteractiveStudioHero({
                         stopKaraoke();
                         setTab(item.id);
                       }}
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer sm:gap-1.5 sm:px-3 sm:text-xs ${
+                      className={`inline-flex items-center gap-1.5 border border-ink px-3 py-1.5 font-mono text-[11px] font-semibold uppercase whitespace-nowrap cursor-pointer transition-colors ${
                         active
-                          ? 'bg-ink text-white shadow-xs'
-                          : 'text-ink-muted hover:text-ink'
+                          ? 'bg-ink text-poster'
+                          : 'bg-surface text-ink hover:bg-poster'
                       }`}
                     >
-                      <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{item.label}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <LiveRecallRing
-                percent={liveConfidencePct}
-                size={46}
-                strokeWidth={5}
-                sublabel="Live recall"
-              />
+              <span className="font-mono text-[11px] uppercase text-ink-muted">
+                {activeChapter.bookTitle} · {activeChapter.readingMinutes}m
+              </span>
             </div>
 
-            {/* Active Interactive Sandbox Panel */}
-            <div className="mt-5">
+            <div className="mt-5 kinetic-enter" key={`${activeChapter.id}-${tab}`}>
               {tab === 'concepts' && (
                 <InteractiveConceptGraph
                   centerTitle={activeChapter.bookTitle}
@@ -310,14 +434,14 @@ export function InteractiveStudioHero({
               )}
 
               {tab === 'audio' && (
-                <div className="space-y-4">
+                <div className="border border-ink bg-surface p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
                         onClick={handleToggleAudioPreview}
                         aria-label={isPlaying ? 'Pause preview audio' : 'Play preview audio'}
-                        className="studio-btn-primary flex h-11 w-11 items-center justify-center rounded-full shrink-0 cursor-pointer"
+                        className="poster-btn-vermilion flex h-11 w-11 items-center justify-center shrink-0 cursor-pointer"
                       >
                         {isPlaying ? (
                           <Pause className="h-4 w-4" aria-hidden="true" />
@@ -329,13 +453,13 @@ export function InteractiveStudioHero({
                         <p className="text-sm font-bold text-ink">
                           {activeChapter.chapterTitle}
                         </p>
-                        <p className="text-xs text-ink-muted">
-                          Click any sentence below to jump the reader
+                        <p className="font-mono text-[11px] text-ink-muted">
+                          Click any sentence to jump audio cue
                         </p>
                       </div>
                     </div>
 
-                    <div className="inline-flex items-center gap-1 rounded-full border border-line bg-stone-soft p-0.5">
+                    <div className="flex items-center gap-1">
                       {availableLangs.map((code) => {
                         const label =
                           SUPPORTED_LANGUAGES.find((l) => l.code === code)?.label ?? code;
@@ -348,10 +472,10 @@ export function InteractiveStudioHero({
                               setAudioLang(code);
                               setActiveSentenceIdx(0);
                             }}
-                            className={`rounded-full px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                            className={`border border-ink px-2.5 py-1 font-mono text-[11px] font-semibold uppercase cursor-pointer transition-colors ${
                               resolvedLang === code
-                                ? 'bg-surface text-ink shadow-xs'
-                                : 'text-ink-muted hover:text-ink'
+                                ? 'bg-ink text-poster'
+                                : 'bg-bone text-ink hover:bg-poster'
                             }`}
                           >
                             {label}
@@ -361,32 +485,31 @@ export function InteractiveStudioHero({
                     </div>
                   </div>
 
-                  {/* Interactive progress scrubber */}
+                  {/* Stark linear progress bar */}
                   <div className="flex items-center gap-3">
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-stone-soft border border-line">
+                    <div className="h-2.5 flex-1 border border-ink bg-bone">
                       <div
-                        className="h-full rounded-full bg-saffron transition-all duration-300"
+                        className="h-full bg-vermilion transition-all duration-300"
                         style={{ width: `${progressPct}%` }}
                       />
                     </div>
-                    <div className="flex h-5 items-center gap-0.5" aria-hidden="true">
+                    <div className="flex h-4 items-end gap-0.5" aria-hidden="true">
                       {[0, 120, 240, 90, 180].map((delay, i) => (
                         <span
                           key={i}
-                          className={`w-1 rounded-full bg-saffron ${
-                            isPlaying ? 'audio-wave-bar h-4' : 'h-1.5 opacity-40'
+                          className={`w-1 bg-ink ${
+                            isPlaying ? 'audio-wave-bar h-4' : 'h-1.5 opacity-35'
                           }`}
                           style={isPlaying ? { animationDelay: `${delay}ms` } : undefined}
                         />
                       ))}
                     </div>
-                    <span className="font-mono text-xs text-ink-muted tabular-nums">
+                    <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
                       {activeSentenceIdx + 1}/{Math.max(1, sentences.length)}
                     </span>
                   </div>
 
-                  {/* Karaoke-synced clickable sentences */}
-                  <div className="max-h-[210px] space-y-2 overflow-y-auto rounded-xl border border-line bg-[#FCFBFA] p-4">
+                  <div className="max-h-[210px] divide-y divide-ink/20 overflow-y-auto border border-ink bg-bone">
                     {sentences.map((sentence, idx) => {
                       const active = idx === activeSentenceIdx;
                       return (
@@ -394,10 +517,10 @@ export function InteractiveStudioHero({
                           key={idx}
                           type="button"
                           onClick={() => setActiveSentenceIdx(idx)}
-                          className={`block w-full rounded-lg px-3 py-2 text-left text-sm leading-relaxed transition-all cursor-pointer ${
+                          className={`block w-full px-3.5 py-2.5 text-left text-sm leading-relaxed transition-colors cursor-pointer ${
                             active
-                              ? 'bg-saffron-soft font-medium text-ink ring-1 ring-saffron/35'
-                              : 'text-ink-muted hover:bg-stone-soft/70 hover:text-ink'
+                              ? 'bg-poster font-semibold text-ink'
+                              : 'text-ink-muted hover:bg-surface hover:text-ink'
                           }`}
                         >
                           {sentence}
@@ -409,56 +532,54 @@ export function InteractiveStudioHero({
               )}
 
               {tab === 'quiz' && activeQuizCard && (
-                <div className="space-y-4">
-                  <div className="perspective-1200">
-                    <div
-                      className={`transform-style-3d relative min-h-[225px] w-full ${
-                        quizFlipped ? 'rotate-y-180' : ''
-                      }`}
-                    >
-                      <div className="backface-hidden paper-dot-grid flex min-h-[225px] w-full flex-col justify-between rounded-xl border-[1.5px] border-ink bg-[#FCFBFA] p-6">
-                        <span className="text-xs font-semibold text-saffron">
-                          {activeQuizCard.conceptTerm} · Tap to test yourself
-                        </span>
-                        <p className="my-4 text-center font-display text-xl font-semibold leading-snug text-ink">
-                          {activeQuizCard.front}
-                        </p>
+                <div className="perspective-1200">
+                  <div
+                    className={`transform-style-3d relative min-h-[256px] w-full ${
+                      quizFlipped ? 'rotate-y-180' : ''
+                    }`}
+                  >
+                    <div className="backface-hidden swiss-grid-bg flex min-h-[256px] w-full flex-col justify-between border border-ink bg-surface p-6">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-vermilion">
+                        ({activeQuizCard.conceptTerm} · Click to reveal)
+                      </span>
+                      <p className="my-4 text-center font-display text-2xl font-bold leading-snug text-ink">
+                        {activeQuizCard.front}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setQuizFlipped(true)}
+                        className="poster-btn-ink inline-flex items-center gap-2 self-center px-5 py-2 font-mono text-xs uppercase cursor-pointer"
+                      >
+                        <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Reveal answer</span>
+                      </button>
+                    </div>
+
+                    <div className="backface-hidden rotate-y-180 absolute inset-0 flex min-h-[256px] w-full flex-col justify-between border border-ink bg-poster p-6">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-ink">
+                        (Answer)
+                      </span>
+                      <p className="my-4 text-center text-base font-semibold leading-relaxed text-ink">
+                        {activeQuizCard.back}
+                      </p>
+                      <div className="flex items-center justify-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setQuizFlipped(true)}
-                          className="studio-btn-dark inline-flex items-center gap-2 self-center px-5 py-2 text-xs cursor-pointer"
+                          onClick={() => setQuizFlipped(false)}
+                          className="poster-btn-ghost px-4 py-1.5 font-mono text-xs uppercase cursor-pointer"
                         >
-                          <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Reveal answer</span>
+                          Flip back
                         </button>
-                      </div>
-
-                      <div className="backface-hidden rotate-y-180 absolute inset-0 flex min-h-[225px] w-full flex-col justify-between rounded-xl border-[1.5px] border-saffron bg-saffron-soft p-6">
-                        <span className="text-xs font-semibold text-saffron">
-                          Answer
-                        </span>
-                        <p className="my-4 text-center text-base font-medium leading-relaxed text-ink">
-                          {activeQuizCard.back}
-                        </p>
-                        <div className="flex items-center justify-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setQuizFlipped(false)}
-                            className="studio-btn-secondary px-4 py-1.5 text-xs cursor-pointer"
-                          >
-                            Flip back
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuizFlipped(false);
-                              setQuizIndex((i) => i + 1);
-                            }}
-                            className="studio-btn-primary px-4 py-1.5 text-xs cursor-pointer"
-                          >
-                            Next card
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuizFlipped(false);
+                            setQuizIndex((i) => i + 1);
+                          }}
+                          className="poster-btn-ink px-4 py-1.5 font-mono text-xs uppercase cursor-pointer"
+                        >
+                          Next card →
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -467,7 +588,7 @@ export function InteractiveStudioHero({
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </>
   );
 }
