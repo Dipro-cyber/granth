@@ -17,6 +17,7 @@ import {
   type ConceptStatus,
 } from './InteractiveConceptGraph';
 import { KineticPixelGlyphs } from './KineticPixelGlyphs';
+import { KineticMarquee, KineticReveal, PixelScrambleText } from './KineticPrimitives';
 import { LiveRecallRing } from './LiveRecallRing';
 
 type SandboxTab = 'concepts' | 'audio' | 'quiz';
@@ -227,8 +228,18 @@ export function InteractiveStudioHero({
             </div>
           </div>
 
-          {/* GIANT KINETIC SQUARE-PIXEL CENTERPIECE */}
-          <div className="my-4 sm:my-6">
+          {/* GIANT KINETIC SQUARE-PIXEL CENTERPIECE with scroll drift */}
+          <div
+            className="my-4 sm:my-6"
+            style={
+              motionEnabled
+                ? {
+                    transform: `translateY(${Math.min(24, scrollOffset * 0.08)}px)`,
+                    transition: 'transform 100ms linear',
+                  }
+                : undefined
+            }
+          >
             <KineticPixelGlyphs
               text={giantDisplay}
               motionEnabled={motionEnabled}
@@ -277,37 +288,24 @@ export function InteractiveStudioHero({
         </div>
       </section>
 
-      {/* Thin stark black marquee strip */}
-      <div className="overflow-hidden border-b border-ink bg-ink py-2 text-poster">
-        <div className="marquee-track font-mono text-[11px] uppercase tracking-[0.14em]">
-          {Array.from({ length: 2 }).map((_, loopIdx) => (
-            <div key={loopIdx} className="flex items-center gap-8 pr-8 whitespace-nowrap">
-              <span>DOCUMENT AI</span>
-              <span>/</span>
-              <span>SARVAM 105B</span>
-              <span>/</span>
-              <span>TOKEN FACTORY</span>
-              <span>/</span>
-              <span>MAYURA TRANSLATE</span>
-              <span>/</span>
-              <span>BULBUL TTS</span>
-              <span>/</span>
-              <span>CONTENT STUDIO</span>
-              <span>/</span>
-              <span>SAARAS STT</span>
-              <span>/</span>
-              <span>DICTATE</span>
-              <span>/</span>
-              <span>VOICE AGENTS</span>
-              <span>/</span>
-              <span>SARVAM PRISM</span>
-              <span>/</span>
-              <span>INDUS COWORK</span>
-              <span>/</span>
-            </div>
-          ))}
-        </div>
-      </div>
+      {/* Thin stark black marquee strip (hover pauses) */}
+      <KineticMarquee
+        direction="left"
+        variant="ink"
+        items={[
+          'DOCUMENT AI',
+          'SARVAM 105B',
+          'TOKEN FACTORY',
+          'MAYURA TRANSLATE',
+          'BULBUL TTS',
+          'CONTENT STUDIO',
+          'SAARAS STT',
+          'DICTATE',
+          'VOICE AGENTS',
+          'SARVAM PRISM',
+          'INDUS COWORK',
+        ]}
+      />
 
       {/* BAND 2: FULL-BLEED COLOR FLIP — BONE PAPER INTERACTIVE WORKBENCH */}
       <section className="border-b border-ink bg-bone">
@@ -317,52 +315,56 @@ export function InteractiveStudioHero({
             <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
               (01 / Active book selector)
             </p>
-            <div className="mt-4 divide-y divide-ink border border-ink bg-surface" role="listbox" aria-label="Choose a book to explore">
-              {chapters.slice(0, 3).map((ch, idx) => {
-                const selected = ch.id === activeChapter.id;
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    onClick={() => handleSwitchChapter(ch.id)}
-                    className={`poster-invert-hover flex w-full items-center gap-3 p-3 text-left cursor-pointer ${
-                      selected
-                        ? 'bg-ink text-poster'
-                        : 'bg-surface text-ink hover:bg-poster'
-                    }`}
-                  >
-                    <span className="font-mono text-xs font-semibold tabular-nums opacity-70 shrink-0">
-                      0{idx + 1}
-                    </span>
-                    <div className="h-11 w-9 shrink-0 overflow-hidden border border-current bg-stone-soft">
-                      {ch.coverImage ? (
-                        <img
-                          src={ch.coverImage}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center">
-                          <BookOpen className="h-4 w-4" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold">{ch.bookTitle}</p>
-                      <p className={`truncate text-xs ${selected ? 'text-bone/80' : 'text-ink-muted'}`}>
-                        {ch.chapterTitle}
-                      </p>
-                    </div>
-                    <span className="font-mono text-[11px] tabular-nums shrink-0">
-                      {ch.readingMinutes}m
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <KineticReveal motionEnabled={motionEnabled} delayMs={60}>
+              <div className="mt-4 divide-y divide-ink border border-ink bg-surface" role="listbox" aria-label="Choose a book to explore">
+                {chapters.slice(0, 3).map((ch, idx) => {
+                  const selected = ch.id === activeChapter.id;
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onClick={() => handleSwitchChapter(ch.id)}
+                      className={`poster-invert-hover group flex w-full items-center gap-3 p-3 text-left cursor-pointer transition-transform duration-150 hover:translate-x-1 ${
+                        selected
+                          ? 'bg-ink text-poster'
+                          : 'bg-surface text-ink hover:bg-poster'
+                      }`}
+                    >
+                      <span className="font-mono text-xs font-semibold tabular-nums opacity-70 shrink-0">
+                        0{idx + 1}
+                      </span>
+                      <div className="h-11 w-9 shrink-0 overflow-hidden border border-current bg-stone-soft">
+                        {ch.coverImage ? (
+                          <img
+                            src={ch.coverImage}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center">
+                            <BookOpen className="h-4 w-4" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold">
+                          <PixelScrambleText text={ch.bookTitle} motionEnabled={motionEnabled} />
+                        </p>
+                        <p className={`truncate text-xs ${selected ? 'text-bone/80' : 'text-ink-muted'}`}>
+                          {ch.chapterTitle}
+                        </p>
+                      </div>
+                      <span className="font-mono text-[11px] tabular-nums shrink-0">
+                        {ch.readingMinutes}m
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </KineticReveal>
 
             <div className="mt-5 flex items-center justify-between border border-ink bg-poster p-3.5">
               <div>
@@ -428,6 +430,7 @@ export function InteractiveStudioHero({
                   centerTitle={activeChapter.bookTitle}
                   concepts={activeChapter.keyConcepts}
                   statuses={conceptStatuses}
+                  motionEnabled={motionEnabled}
                   onCycleStatus={handleCycleConceptStatus}
                   onJumpToDojo={() => onOpenDojo(activeChapter.id)}
                 />
@@ -517,10 +520,10 @@ export function InteractiveStudioHero({
                           key={idx}
                           type="button"
                           onClick={() => setActiveSentenceIdx(idx)}
-                          className={`block w-full px-3.5 py-2.5 text-left text-sm leading-relaxed transition-colors cursor-pointer ${
+                          className={`block w-full border-l-4 px-3.5 py-2.5 text-left text-sm leading-relaxed transition-all duration-150 cursor-pointer ${
                             active
-                              ? 'bg-poster font-semibold text-ink'
-                              : 'text-ink-muted hover:bg-surface hover:text-ink'
+                              ? 'border-l-vermilion bg-poster pl-5 font-semibold text-ink'
+                              : 'border-l-transparent text-ink-muted hover:bg-surface hover:pl-4 hover:text-ink'
                           }`}
                         >
                           {sentence}
@@ -589,6 +592,26 @@ export function InteractiveStudioHero({
           </div>
         </div>
       </section>
+
+      {/* Reverse scrolling ticker showcasing all 10 official Indian languages + Hinglish & English */}
+      <KineticMarquee
+        direction="right"
+        variant="vermilion"
+        items={[
+          'हिन्दी HINDI',
+          'HINGLISH',
+          'বাংলা BENGALI',
+          'தமிழ் TAMIL',
+          'తెలుగు TELUGU',
+          'मराठी MARATHI',
+          'ગુજરાતી GUJARATI',
+          'ಕನ್ನಡ KANNADA',
+          'മലയാളം MALAYALAM',
+          'ਪੰਜਾਬੀ PUNJABI',
+          'ଓଡ଼ିଆ ODIA',
+          'ENGLISH',
+        ]}
+      />
     </>
   );
 }

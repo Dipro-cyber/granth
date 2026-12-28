@@ -28,6 +28,19 @@ const GLYPHS: Record<string, string[]> = {
   'D': ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
   'O': ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
   'I': ['01110', '00100', '00100', '00100', '00100', '00100', '01110'],
+  'C': ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+  'E': ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  'F': ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  'J': ['00111', '00010', '00010', '00010', '10010', '10010', '01100'],
+  'K': ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
+  'L': ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  'M': ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  'P': ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  'U': ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+  'V': ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
+  'W': ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
+  'B': ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  'Y': ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
   ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
 };
 
@@ -35,6 +48,8 @@ interface KineticPixelGlyphsProps {
   text: string;
   motionEnabled: boolean;
   caption?: string;
+  fillColor?: string;
+  compact?: boolean;
 }
 
 interface SquareCell {
@@ -49,13 +64,19 @@ interface SquareCell {
  * Squares assemble smoothly on text change, scatter organically on cursor proximity,
  * and burst cleanly on click — honoring (Motion: on/off).
  */
-export function KineticPixelGlyphs({ text, motionEnabled, caption }: KineticPixelGlyphsProps) {
+export function KineticPixelGlyphs({
+  text,
+  motionEnabled,
+  caption,
+  fillColor = '#0A0A0A',
+  compact = false,
+}: KineticPixelGlyphsProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [burstTick, setBurstTick] = useState(0);
   const [mountedKey, setMountedKey] = useState(0);
 
-  const upper = text.toUpperCase().slice(0, 7);
+  const upper = text.toUpperCase().slice(0, 8);
   const gapCols = 1;
   const rows = 7;
   const cols = upper.length * 5 + Math.max(0, upper.length - 1) * gapCols;
@@ -90,7 +111,7 @@ export function KineticPixelGlyphs({ text, motionEnabled, caption }: KineticPixe
   // Brief click scatter-and-snap burst
   useEffect(() => {
     if (!motionEnabled || burstTick === 0) return;
-    const t = window.setTimeout(() => setBurstTick(0), 260);
+    const t = window.setTimeout(() => setBurstTick(0), 280);
     return () => window.clearTimeout(t);
   }, [burstTick, motionEnabled]);
 
@@ -112,7 +133,9 @@ export function KineticPixelGlyphs({ text, motionEnabled, caption }: KineticPixe
       }}
       role="img"
       aria-label={`${upper}${caption ? ` — ${caption}` : ''}`}
-      className="relative w-full select-none cursor-crosshair overflow-hidden py-2"
+      className={`relative w-full select-none cursor-crosshair overflow-hidden ${
+        compact ? 'py-0.5' : 'py-2'
+      }`}
     >
       <svg
         viewBox={`-0.6 -0.8 ${cols + 1.2} ${rows + 1.6}`}
@@ -128,23 +151,23 @@ export function KineticPixelGlyphs({ text, motionEnabled, caption }: KineticPixe
             const distX = cell.gx + 0.5 - pointer.x;
             const distY = cell.gy + 0.5 - pointer.y;
             const dist = Math.hypot(distX, distY);
-            const radius = 3.2;
+            const radius = 3.8;
             if (dist < radius && dist > 0.01) {
-              const force = (1 - dist / radius) * 1.15;
+              const force = (1 - dist / radius) * 1.35;
               dx = (distX / dist) * force;
               dy = (distY / dist) * force;
-              scale = 0.88;
+              scale = 0.84;
             }
           }
 
           if (motionEnabled && burstTick > 0) {
             const angle = cell.seed * Math.PI * 2;
-            dx += Math.cos(angle) * 0.9;
-            dy += Math.sin(angle) * 0.9;
-            scale = 0.78;
+            dx += Math.cos(angle) * 1.05;
+            dy += Math.sin(angle) * 1.05;
+            scale = 0.72;
           }
 
-          const staggerMs = motionEnabled ? Math.round(cell.seed * 160) : 0;
+          const staggerMs = motionEnabled ? Math.round(cell.seed * 180) : 0;
 
           return (
             <rect
@@ -153,12 +176,12 @@ export function KineticPixelGlyphs({ text, motionEnabled, caption }: KineticPixe
               y={cell.gy}
               width={0.96}
               height={0.96}
-              fill="#0A0A0A"
+              fill={fillColor}
               style={{
                 transformOrigin: `${cell.gx + 0.48}px ${cell.gy + 0.48}px`,
                 transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
                 transition: motionEnabled
-                  ? `transform 260ms cubic-bezier(0.16, 1, 0.3, 1) ${staggerMs * 0.15}ms`
+                  ? `transform 260ms cubic-bezier(0.16, 1, 0.3, 1) ${staggerMs * 0.14}ms`
                   : 'none',
               }}
             />

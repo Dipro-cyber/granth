@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { FlashcardsView } from './components/FlashcardsView';
 import { InteractiveStudioHero } from './components/InteractiveStudioHero';
 import { IngestView } from './components/IngestView';
+import { KineticPixelGlyphs } from './components/KineticPixelGlyphs';
+import { ScrollProgressBar } from './components/KineticPrimitives';
 import { LibraryView } from './components/LibraryView';
 import { ReaderDojoView } from './components/ReaderDojoView';
 import { TopBar } from './components/TopBar';
@@ -39,6 +41,7 @@ export default function App() {
     activityTimestamps: [],
   });
   const [activeView, setActiveView] = useState<ActiveView>('library');
+  const [wipeTick, setWipeTick] = useState(0);
   const [selectedChapterId, setSelectedChapterId] = useState<string>('');
   const [flashcardChapterFilter, setFlashcardChapterFilter] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string>('');
@@ -164,16 +167,20 @@ export default function App() {
     [state.activityTimestamps]
   );
 
+  const navigateWithWipe = (view: ActiveView) => {
+    setActiveView(view);
+    if (motionEnabled) setWipeTick((t) => t + 1);
+    window.scrollTo({ top: 0, behavior: motionEnabled ? 'smooth' : 'auto' });
+  };
+
   const handleOpenChapter = (chapterId: string) => {
     setSelectedChapterId(chapterId);
-    setActiveView('reader');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateWithWipe('reader');
   };
 
   const handleOpenFlashcards = (chapterId?: string) => {
     setFlashcardChapterFilter(chapterId);
-    setActiveView('flashcards');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateWithWipe('flashcards');
   };
 
   const handleChapterCreated = (chapter: Chapter, cards: Flashcard[], engineLabel: string) => {
@@ -338,10 +345,19 @@ export default function App() {
         onToggleMotion={handleToggleMotion}
         onNavigate={(view) => {
           if (view === 'flashcards') setFlashcardChapterFilter(undefined);
-          setActiveView(view);
-          window.scrollTo({ top: 0, behavior: motionEnabled ? 'smooth' : 'auto' });
+          navigateWithWipe(view);
         }}
       />
+      <ScrollProgressBar motionEnabled={motionEnabled} />
+
+      {/* Snappy horizontal shutter wipe on view switch */}
+      {motionEnabled && wipeTick > 0 && (
+        <div
+          key={wipeTick}
+          aria-hidden="true"
+          className="kinetic-wipe pointer-events-none fixed inset-0 z-50 bg-ink"
+        />
+      )}
 
       <main className="flex-1">
         {activeView === 'library' && (
@@ -354,16 +370,17 @@ export default function App() {
               motionEnabled={motionEnabled}
               onToggleMotion={handleToggleMotion}
               onOpenDojo={handleOpenChapter}
-              onGoIngest={() => setActiveView('ingest')}
+              onGoIngest={() => navigateWithWipe('ingest')}
             />
             <LibraryView
               chapters={state.chapters}
               flashcards={state.flashcards}
               pendingSyncCount={state.syncQueue.length}
               isOnline={isOnline}
+              motionEnabled={motionEnabled}
               onOpenChapter={handleOpenChapter}
               onOpenFlashcards={handleOpenFlashcards}
-              onGoIngest={() => setActiveView('ingest')}
+              onGoIngest={() => navigateWithWipe('ingest')}
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}
             />
@@ -373,8 +390,9 @@ export default function App() {
         {activeView === 'ingest' && (
           <IngestView
             isOnline={isOnline}
+            motionEnabled={motionEnabled}
             onChapterCreated={handleChapterCreated}
-            onBack={() => setActiveView('library')}
+            onBack={() => navigateWithWipe('library')}
           />
         )}
 
@@ -383,7 +401,8 @@ export default function App() {
             chapter={activeChapter}
             attempts={state.attempts.filter((a) => a.chapterId === activeChapter.id)}
             isOnline={isOnline}
-            onBack={() => setActiveView('library')}
+            motionEnabled={motionEnabled}
+            onBack={() => navigateWithWipe('library')}
             onSaveTranslation={handleSaveTranslation}
             onMarkAudioCached={handleMarkAudioCached}
             onSaveAttempt={handleSaveAttempt}
@@ -396,23 +415,43 @@ export default function App() {
             chapters={state.chapters}
             flashcards={state.flashcards}
             initialChapterId={flashcardChapterFilter}
+            motionEnabled={motionEnabled}
             onRateCard={handleRateCard}
-            onBackLibrary={() => setActiveView('library')}
+            onBackLibrary={() => navigateWithWipe('library')}
           />
         )}
       </main>
 
       <footer className="mt-auto border-t border-ink bg-ink text-poster">
-        <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-4 px-4 py-8 font-mono text-xs sm:flex-row sm:items-center sm:px-6">
-          <div>
-            <span className="font-pixel text-lg font-bold text-poster">GRANTH/01</span>
-            <p className="mt-1 text-bone/75">
-              Resolution 01: Read More Books · 11/11 Sarvam AI · 10 Indian Languages
+        <div className="mx-auto max-w-[1440px] px-4 pt-8 pb-6 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-[11px] uppercase tracking-wider text-bone/75">
+            <span>(Resolution 01 · Read More Books)</span>
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: motionEnabled ? 'smooth' : 'auto' })}
+              className="border border-poster/40 px-3 py-1 text-poster hover:bg-poster hover:text-ink transition-colors cursor-pointer"
+            >
+              (Back to top ↑)
+            </button>
+          </div>
+
+          <div className="my-4">
+            <KineticPixelGlyphs
+              text="GRANTH"
+              fillColor="#FFD29D"
+              motionEnabled={motionEnabled}
+              caption="Interactive footer wordmark"
+            />
+          </div>
+
+          <div className="flex flex-col items-start justify-between gap-2 border-t border-poster/25 pt-4 font-mono text-xs sm:flex-row sm:items-center">
+            <p className="text-bone/80">
+              11/11 Sarvam AI · 10 Indian Languages + Hinglish & English
+            </p>
+            <p className="text-bone/65 uppercase">
+              Offline-first PWA · Private IndexedDB storage
             </p>
           </div>
-          <p className="text-bone/70 uppercase">
-            Offline-first PWA · Private IndexedDB storage
-          </p>
         </div>
       </footer>
 

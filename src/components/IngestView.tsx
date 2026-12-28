@@ -13,9 +13,12 @@ import { buildChapterPackLocally } from '../lib/offlineRubric';
 import { createInitialFlashcard } from '../lib/sm2';
 import type { Chapter, Flashcard, LanguageCode } from '../types';
 import { SUPPORTED_LANGUAGES } from '../types';
+import { KineticPixelGlyphs } from './KineticPixelGlyphs';
+import { KineticMarquee } from './KineticPrimitives';
 
 interface IngestViewProps {
   isOnline: boolean;
+  motionEnabled?: boolean;
   onChapterCreated: (chapter: Chapter, cards: Flashcard[], engineLabel: string) => void;
   onBack: () => void;
 }
@@ -23,7 +26,7 @@ interface IngestViewProps {
 const SAMPLE_EXCERPT =
   'When you switch from some Task A to another Task B, your attention does not immediately follow — a residue of your attention remains stuck thinking about the original task. People experiencing attention residue after switching tasks perform significantly worse on the next task. Scheduling long unbroken blocks of deep work protects focus, reduces context-switching fatigue, and builds rare cognitive skill faster than fragmented shallow busyness.';
 
-export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewProps) {
+export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, onBack }: IngestViewProps) {
   const [bookTitle, setBookTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [chapterTitle, setChapterTitle] = useState('');
@@ -249,15 +252,39 @@ export function IngestView({ isOnline, onChapterCreated, onBack }: IngestViewPro
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>(Back to Studio)</span>
           </button>
-          <h1 className="mt-3 font-display text-3xl sm:text-5xl font-bold tracking-tight text-ink">
-            Import a Book Chapter
-          </h1>
-          <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
-            Upload a book page photo, PDF, or text file via Document AI — or paste an excerpt. Live
-            pack preview updates instantaneously.
-          </p>
+          <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-ink">
+                Import a Book Chapter
+              </h1>
+              <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
+                Upload a book page photo, PDF, or text file via Document AI — or paste an excerpt. Live
+                pack preview updates instantaneously.
+              </p>
+            </div>
+            <div className="hidden w-40 shrink-0 sm:block">
+              <KineticPixelGlyphs
+                text="SCAN"
+                motionEnabled={motionEnabled}
+                compact
+                caption="Import chapter"
+              />
+            </div>
+          </div>
         </div>
       </div>
+
+      <KineticMarquee
+        direction="left"
+        variant="ink"
+        items={['DOCUMENT AI OCR', 'PDF & PAGE PHOTOS', 'SARVAM 105B SUMMARIZER', 'LIVE CONCEPT EXTRACTOR', 'OFFLINE .TXT & .MD', 'AUTO FLASHCARD DECK']}
+      />
+
+      {(isParsing || isGenerating) && (
+        <div className="relative h-2 w-full overflow-hidden border-b border-ink bg-poster" aria-hidden="true">
+          <div className="kinetic-scan-bar h-full w-1/3 bg-vermilion" />
+        </div>
+      )}
 
       <div className="mx-auto max-w-[1440px] grid grid-cols-1 lg:grid-cols-12">
         <form onSubmit={(e) => void handleSubmit(e)} className="border-b border-ink bg-bone p-5 sm:p-7 lg:col-span-7 lg:border-b-0 lg:border-r">

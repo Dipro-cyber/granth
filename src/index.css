@@ -209,10 +209,105 @@
   100% { transform: translateX(-50%); }
 }
 
+@keyframes marquee-scroll-reverse {
+  0% { transform: translateX(-50%); }
+  100% { transform: translateX(0); }
+}
+
 .marquee-track {
   display: flex;
   width: max-content;
   animation: marquee-scroll 28s linear infinite;
+}
+
+.marquee-track-reverse {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll-reverse 32s linear infinite;
+}
+
+.marquee-track-fast {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll 18s linear infinite;
+}
+
+.marquee-paused:hover .marquee-track,
+.marquee-paused:hover .marquee-track-reverse,
+.marquee-paused:hover .marquee-track-fast {
+  animation-play-state: paused;
+}
+
+/* View transition shutter wipe (pure CSS, instant snap) */
+@keyframes shutter-wipe {
+  0% { transform: scaleX(0); transform-origin: left; opacity: 1; }
+  45% { transform: scaleX(1); transform-origin: left; opacity: 1; }
+  55% { transform: scaleX(1); transform-origin: right; opacity: 1; }
+  100% { transform: scaleX(0); transform-origin: right; opacity: 0; }
+}
+
+.kinetic-wipe {
+  animation: shutter-wipe 460ms cubic-bezier(0.76, 0, 0.24, 1) forwards;
+}
+
+/* Mechanical card deal-in for Flashcards & modal cards */
+@keyframes card-deal {
+  0% {
+    opacity: 0;
+    transform: translateX(36px) translateY(10px) rotate(1.2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) translateY(0) rotate(0deg);
+  }
+}
+
+.card-deal-in {
+  animation: card-deal 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Animated dashed connector flow inside Concept Map */
+@keyframes dash-march {
+  to { stroke-dashoffset: -7.2; }
+}
+
+.dash-flow {
+  animation: dash-march 1.4s linear infinite;
+}
+
+/* Pixel scanner sweep bar for Import parsing/building state */
+@keyframes scan-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(320%); }
+}
+
+.kinetic-scan-bar {
+  animation: scan-sweep 1.2s steps(12, end) infinite;
+}
+
+/* Sharp mechanical hover nudge on brutalist buttons/cards */
+.poster-snap-hover {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.poster-snap-hover:hover {
+  transform: translate(-2px, -2px);
+}
+
+.poster-snap-hover:active {
+  transform: translate(0, 0);
+}
+
+/* Diagonal pixel cell assembly pulse on cover hover */
+.pixel-cell-tile {
+  opacity: 0;
+  transform: scale(0.7);
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.group:hover .pixel-cell-tile {
+  opacity: 1;
+  transform: scale(1);
 }
 
 /* Honor explicit (Motion: off) toggle AND system prefers-reduced-motion */
@@ -223,17 +318,29 @@
   transition: none !important;
 }
 
+[data-motion="off"] .kinetic-wipe {
+  display: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .audio-wave-bar,
   .kinetic-enter,
-  .marquee-track {
+  .marquee-track,
+  .marquee-track-reverse,
+  .marquee-track-fast,
+  .kinetic-wipe,
+  .card-deal-in,
+  .dash-flow,
+  .kinetic-scan-bar {
     animation: none !important;
   }
   .transform-style-3d,
   .poster-btn-ink,
   .poster-btn-vermilion,
   .poster-btn-ghost,
-  .poster-invert-hover {
+  .poster-invert-hover,
+  .poster-snap-hover,
+  .pixel-cell-tile {
     transition: none !important;
   }
 }

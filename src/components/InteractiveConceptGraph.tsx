@@ -8,6 +8,7 @@ interface InteractiveConceptGraphProps {
   centerTitle: string;
   concepts: KeyConcept[];
   statuses: Record<string, ConceptStatus>;
+  motionEnabled?: boolean;
   onCycleStatus: (conceptId: string) => void;
   onJumpToDojo: () => void;
 }
@@ -23,11 +24,13 @@ export function InteractiveConceptGraph({
   centerTitle,
   concepts,
   statuses,
+  motionEnabled = true,
   onCycleStatus,
   onJumpToDojo,
 }: InteractiveConceptGraphProps) {
   const displayConcepts = concepts.slice(0, 4);
   const [selectedId, setSelectedId] = useState<string>(displayConcepts[0]?.id ?? '');
+  const [coords, setCoords] = useState<{ x: number; y: number } | null>(null);
 
   const activeConcept =
     displayConcepts.find((c) => c.id === selectedId) ?? displayConcepts[0];
@@ -36,8 +39,40 @@ export function InteractiveConceptGraph({
 
   return (
     <div className="flex flex-col gap-0 border border-ink bg-surface">
-      {/* Crisp Swiss coordinate grid playground */}
-      <div className="swiss-grid-bg relative h-[256px] w-full overflow-hidden border-b border-ink bg-surface">
+      {/* Crisp Swiss coordinate grid playground with live crosshair */}
+      <div
+        className="swiss-grid-bg relative h-[256px] w-full overflow-hidden border-b border-ink bg-surface cursor-crosshair"
+        onPointerMove={(e) => {
+          if (!motionEnabled) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const px = Math.max(0, Math.min(100, ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100));
+          const py = Math.max(0, Math.min(100, ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100));
+          setCoords({ x: Math.round(px), y: Math.round(py) });
+        }}
+        onPointerLeave={() => setCoords(null)}
+      >
+        {/* Live cursor crosshair guide hairlines */}
+        {motionEnabled && coords && (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 bottom-0 w-px bg-vermilion/30"
+              style={{ left: `${coords.x}%` }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-0 right-0 h-px bg-vermilion/30"
+              style={{ top: `${coords.y}%` }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-1.5 right-2 z-20 border border-ink bg-ink px-1.5 py-0.5 font-mono text-[9px] font-bold text-poster tabular-nums"
+            >
+              X:{String(coords.x).padStart(3, '0')} Y:{String(coords.y).padStart(3, '0')}
+            </div>
+          </>
+        )}
+
         <svg
           className="pointer-events-none absolute inset-0 h-full w-full"
           viewBox="0 0 100 100"
@@ -64,8 +99,9 @@ export function InteractiveConceptGraph({
                 x2={pos.x}
                 y2={pos.y}
                 stroke={stroke}
-                strokeWidth={isSelected || status === 'got-it' ? '0.8' : '0.4'}
-                strokeDasharray={status === 'unseen' && !isSelected ? '1.8 1.8' : undefined}
+                strokeWidth={isSelected || status === 'got-it' ? '0.85' : '0.45'}
+                strokeDasharray="1.8 1.8"
+                className={motionEnabled ? 'dash-flow' : undefined}
               />
             );
           })}
@@ -81,7 +117,7 @@ export function InteractiveConceptGraph({
           </p>
         </div>
 
-        {/* Clickable sharp-edged concept nodes */}
+        {/* Clickable sharp-edged concept nodes with staggered entrance */}
         {displayConcepts.map((concept, idx) => {
           const pos = NODE_POSITIONS[idx] ?? { x: 50, y: 80 };
           const status = statuses[concept.id] ?? 'unseen';
@@ -101,8 +137,12 @@ export function InteractiveConceptGraph({
               key={concept.id}
               type="button"
               onClick={() => setSelectedId(concept.id)}
-              style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
-              className={`absolute z-10 inline-flex max-w-[140px] sm:max-w-[210px] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 border px-2.5 py-1.5 text-left font-mono text-[10px] sm:text-[11px] font-semibold leading-tight transition-colors cursor-pointer ${toneClass}`}
+              style={{
+                left: `${pos.x}%`,
+                top: `${pos.y}%`,
+                animationDelay: motionEnabled ? `${idx * 65}ms` : undefined,
+              }}
+              className={`${motionEnabled ? 'kinetic-enter' : ''} absolute z-10 inline-flex max-w-[140px] sm:max-w-[210px] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 border px-2.5 py-1.5 text-left font-mono text-[10px] sm:text-[11px] font-semibold leading-tight transition-transform duration-150 hover:scale-[1.06] cursor-pointer ${toneClass}`}
             >
               {status === 'got-it' ? (
                 <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -119,7 +159,10 @@ export function InteractiveConceptGraph({
 
       {/* Live Concept Inspector strip */}
       {activeConcept && (
-        <div className="flex flex-col justify-between gap-3 bg-bone p-4 sm:flex-row sm:items-center">
+        <div
+          key={activeConcept.id}
+          className={`${motionEnabled ? 'kinetic-enter' : ''} flex flex-col justify-between gap-3 bg-bone p-4 sm:flex-row sm:items-center`}
+        >
           <div className="min-w-0 flex-1">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-vermilion">
               (Selected concept · click status to self-check)
@@ -135,7 +178,7 @@ export function InteractiveConceptGraph({
             <button
               type="button"
               onClick={() => onCycleStatus(activeConcept.id)}
-              className={`border border-ink px-3 py-1.5 font-mono text-[11px] font-semibold uppercase whitespace-nowrap cursor-pointer transition-colors ${
+              className={`poster-snap-hover border border-ink px-3 py-1.5 font-mono text-[11px] font-semibold uppercase whitespace-nowrap cursor-pointer ${
                 statuses[activeConcept.id] === 'got-it'
                   ? 'bg-sage text-white border-sage'
                   : statuses[activeConcept.id] === 'fuzzy'
@@ -152,7 +195,7 @@ export function InteractiveConceptGraph({
             <button
               type="button"
               onClick={onJumpToDojo}
-              className="poster-btn-ink px-3.5 py-1.5 font-mono text-[11px] uppercase whitespace-nowrap cursor-pointer"
+              className="poster-btn-ink poster-snap-hover px-3.5 py-1.5 font-mono text-[11px] uppercase whitespace-nowrap cursor-pointer"
             >
               Recap →
             </button>

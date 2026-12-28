@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { getDueCards } from '../lib/sm2';
 import type { Chapter, Flashcard, LanguageCode } from '../types';
 import { SUPPORTED_LANGUAGES } from '../types';
+import { KineticReveal, PixelScrambleText } from './KineticPrimitives';
 import { LiveRecallRing } from './LiveRecallRing';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -11,6 +12,7 @@ interface LibraryViewProps {
   flashcards: Flashcard[];
   pendingSyncCount: number;
   isOnline: boolean;
+  motionEnabled?: boolean;
   onOpenChapter: (chapterId: string) => void;
   onOpenFlashcards: (chapterId?: string) => void;
   onGoIngest: () => void;
@@ -23,6 +25,7 @@ export function LibraryView({
   flashcards,
   pendingSyncCount,
   isOnline,
+  motionEnabled = true,
   onOpenChapter,
   onOpenFlashcards,
   onGoIngest,
@@ -56,15 +59,16 @@ export function LibraryView({
 
   return (
     <section className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6">
-      <div className="flex flex-col gap-5 border-b border-ink pb-6 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-vermilion">
-            (02 / Reading Shelf · Offline Index)
-          </p>
-          <h2 className="mt-1.5 font-display text-3xl sm:text-4xl font-bold tracking-tight text-ink">
-            Saved Chapters & Decks
-          </h2>
-        </div>
+      <KineticReveal motionEnabled={motionEnabled}>
+        <div className="flex flex-col gap-5 border-b border-ink pb-6 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-vermilion">
+              (02 / Reading Shelf · Offline Index)
+            </p>
+            <h2 className="mt-1.5 font-display text-3xl sm:text-4xl font-bold tracking-tight text-ink">
+              <PixelScrambleText text="Saved Chapters & Decks" motionEnabled={motionEnabled} />
+            </h2>
+          </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <PWAInstallButton compact />
@@ -93,7 +97,8 @@ export function LibraryView({
             onChange={(e) => void handleImportFile(e.target.files?.[0])}
           />
         </div>
-      </div>
+        </div>
+      </KineticReveal>
 
       {/* Flat hairline search & language brackets */}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -165,7 +170,10 @@ export function LibraryView({
           </button>
         </div>
       ) : (
-        <div className="mt-7 grid grid-cols-1 gap-0 border-l border-t border-ink md:grid-cols-2 lg:grid-cols-3">
+        <div
+          key={`${langFilter}-${filtered.length}`}
+          className="mt-7 grid grid-cols-1 gap-0 border-l border-t border-ink md:grid-cols-2 lg:grid-cols-3"
+        >
           {filtered.map((chapter, idx) => {
             const chapterCards = flashcards.filter((f) => f.chapterId === chapter.id);
             const dueCount = getDueCards(chapterCards).length;
@@ -176,70 +184,111 @@ export function LibraryView({
             const hasCover = Boolean(chapter.coverImage) && !failedImages[chapter.id];
 
             return (
-              <article
+              <KineticReveal
                 key={chapter.id}
-                className="flex h-full flex-col border-b border-r border-ink bg-surface"
+                motionEnabled={motionEnabled}
+                delayMs={idx * 80}
+                className="flex h-full"
               >
-                <div className="relative h-44 w-full overflow-hidden border-b border-ink bg-stone-soft">
-                  {hasCover ? (
-                    <img
-                      src={chapter.coverImage}
-                      alt={`${chapter.bookTitle} cover illustration`}
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setFailedImages((prev) => ({ ...prev, [chapter.id]: true }))
-                      }
-                      className="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.04]"
-                    />
-                  ) : (
-                    <div className="swiss-grid-bg flex h-full w-full flex-col items-center justify-center bg-poster p-6 text-center">
-                      <span className="font-pixel text-2xl font-bold text-ink">
-                        0{idx + 1}
-                      </span>
-                      <span className="mt-1 font-display text-base font-bold text-ink">
-                        {chapter.bookTitle}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                <article className="group flex h-full w-full flex-col border-b border-r border-ink bg-surface transition-colors duration-150 hover:bg-bone">
+                  <div className="relative h-44 w-full overflow-hidden border-b border-ink bg-stone-soft">
+                    {hasCover ? (
+                      <img
+                        src={chapter.coverImage}
+                        alt={`${chapter.bookTitle} cover illustration`}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedImages((prev) => ({ ...prev, [chapter.id]: true }))
+                        }
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
+                      />
+                    ) : (
+                      <div className="swiss-grid-bg flex h-full w-full flex-col items-center justify-center bg-poster p-6 text-center">
+                        <span className="font-pixel text-2xl font-bold text-ink">
+                          0{idx + 1}
+                        </span>
+                        <span className="mt-1 font-display text-base font-bold text-ink">
+                          {chapter.bookTitle}
+                        </span>
+                      </div>
+                    )}
 
-                <div className="flex flex-1 flex-col p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                        0{idx + 1} · {chapter.bookTitle} · {chapter.author}
-                      </p>
-                      <h3 className="mt-1 font-display text-lg font-bold leading-snug text-ink">
-                        {chapter.chapterTitle}
-                      </h3>
-                    </div>
-                    <LiveRecallRing percent={chapter.bestMastery} size={44} />
+                    {/* Kinetic square-pixel corner accent mosaic on hover */}
+                    {motionEnabled && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 grid grid-cols-6 grid-rows-3 p-2 gap-1"
+                      >
+                        {Array.from({ length: 18 }).map((_, tileIdx) => {
+                          const isCorner =
+                            tileIdx === 0 ||
+                            tileIdx === 1 ||
+                            tileIdx === 5 ||
+                            tileIdx === 6 ||
+                            tileIdx === 12 ||
+                            tileIdx === 16 ||
+                            tileIdx === 17;
+                          return (
+                            <span
+                              key={tileIdx}
+                              style={{ transitionDelay: `${(tileIdx % 6) * 24 + Math.floor(tileIdx / 6) * 30}ms` }}
+                              className={
+                                isCorner
+                                  ? 'pixel-cell-tile block border border-ink bg-poster/85'
+                                  : 'block'
+                              }
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-2 right-2 border border-ink bg-ink px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-poster transition-transform duration-200 group-hover:-translate-y-0.5"
+                    >
+                      0{idx + 1} / {chapter.readingMinutes}M
+                    </span>
                   </div>
 
-                  <p className="mt-3 font-mono text-[11px] uppercase text-ink-subtle">
-                    {chapter.readingMinutes} min · {langNames}
-                  </p>
+                  <div className="flex flex-1 flex-col p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                          0{idx + 1} · {chapter.bookTitle} · {chapter.author}
+                        </p>
+                        <h3 className="mt-1 font-display text-lg font-bold leading-snug text-ink">
+                          <PixelScrambleText text={chapter.chapterTitle} motionEnabled={motionEnabled} />
+                        </h3>
+                      </div>
+                      <LiveRecallRing percent={chapter.bestMastery} size={44} />
+                    </div>
 
-                  <div className="mt-auto flex items-center gap-2 pt-5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenChapter(chapter.id)}
-                      className="poster-btn-ink inline-flex flex-1 items-center justify-center gap-1.5 px-4 py-2 font-mono text-[11px] uppercase whitespace-nowrap cursor-pointer"
-                    >
-                      <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Open Dojo</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenFlashcards(chapter.id)}
-                      className="poster-btn-ghost inline-flex items-center justify-center gap-1 px-3.5 py-2 font-mono text-[11px] uppercase whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
-                    >
-                      <span>{dueCount > 0 ? `${dueCount} due` : 'Review'}</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    <p className="mt-3 font-mono text-[11px] uppercase text-ink-subtle">
+                      {chapter.readingMinutes} min · {langNames}
+                    </p>
+
+                    <div className="mt-auto flex items-center gap-2 pt-5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenChapter(chapter.id)}
+                        className="poster-btn-ink poster-snap-hover inline-flex flex-1 items-center justify-center gap-1.5 px-4 py-2 font-mono text-[11px] uppercase whitespace-nowrap cursor-pointer"
+                      >
+                        <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Open Dojo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenFlashcards(chapter.id)}
+                        className="poster-btn-ghost poster-snap-hover inline-flex items-center justify-center gap-1 px-3.5 py-2 font-mono text-[11px] uppercase whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+                      >
+                        <span>{dueCount > 0 ? `${dueCount} due` : 'Review'}</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </article>
+                </article>
+              </KineticReveal>
             );
           })}
         </div>

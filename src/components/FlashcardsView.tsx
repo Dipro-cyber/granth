@@ -3,11 +3,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { speakWithBrowserTTS, stopBrowserTTS } from '../lib/audioService';
 import { getDueCards, previewIntervals } from '../lib/sm2';
 import type { Chapter, Flashcard, ReviewRating } from '../types';
+import { KineticPixelGlyphs } from './KineticPixelGlyphs';
+import { KineticMarquee } from './KineticPrimitives';
 
 interface FlashcardsViewProps {
   chapters: Chapter[];
   flashcards: Flashcard[];
   initialChapterId?: string;
+  motionEnabled?: boolean;
   onRateCard: (cardId: string, rating: ReviewRating) => void;
   onBackLibrary: () => void;
 }
@@ -16,6 +19,7 @@ export function FlashcardsView({
   chapters,
   flashcards,
   initialChapterId,
+  motionEnabled = true,
   onRateCard,
   onBackLibrary,
 }: FlashcardsViewProps) {
@@ -82,30 +86,46 @@ export function FlashcardsView({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <label htmlFor="deck-filter" className="font-mono text-xs font-bold uppercase text-ink">
-              Book
-            </label>
-            <select
-              id="deck-filter"
-              value={filterChapterId}
-              onChange={(e) => {
-                setFilterChapterId(e.target.value);
-                setIsFlipped(false);
-                setReviewedInSession(0);
-              }}
-              className="border border-ink bg-surface px-3 py-1.5 font-mono text-xs font-semibold text-ink"
-            >
-              <option value="all">All due ({getDueCards(flashcards).length})</option>
-              {chapters.map((ch) => (
-                <option key={ch.id} value={ch.id}>
-                  {ch.bookTitle} ({getDueCards(flashcards, ch.id).length})
-                </option>
-              ))}
-            </select>
+          <div className="flex flex-wrap items-center gap-4 shrink-0">
+            <div className="hidden w-24 sm:block">
+              <KineticPixelGlyphs
+                text={String(dueCards.length).padStart(2, '0')}
+                motionEnabled={motionEnabled}
+                compact
+                caption="Cards due"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <label htmlFor="deck-filter" className="font-mono text-xs font-bold uppercase text-ink">
+                Book
+              </label>
+              <select
+                id="deck-filter"
+                value={filterChapterId}
+                onChange={(e) => {
+                  setFilterChapterId(e.target.value);
+                  setIsFlipped(false);
+                  setReviewedInSession(0);
+                }}
+                className="border border-ink bg-surface px-3 py-1.5 font-mono text-xs font-semibold text-ink"
+              >
+                <option value="all">All due ({getDueCards(flashcards).length})</option>
+                {chapters.map((ch) => (
+                  <option key={ch.id} value={ch.id}>
+                    {ch.bookTitle} ({getDueCards(flashcards, ch.id).length})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
       </div>
+
+      <KineticMarquee
+        direction="right"
+        variant="ink"
+        items={['SM-2 SPACED REPETITION', 'SPACE TO FLIP', '1 AGAIN', '2 HARD', '3 GOOD', '4 EASY', 'OFFLINE READY']}
+      />
 
       <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         {totalSessionCards > 0 && (
@@ -162,7 +182,10 @@ export function FlashcardsView({
                 />
               )}
 
-              <div className="perspective-1200 relative z-10">
+              <div
+                key={currentCard.id}
+                className={`perspective-1200 relative z-10 ${motionEnabled ? 'card-deal-in' : ''}`}
+              >
                 <div
                   className={`transform-style-3d relative min-h-[300px] w-full ${
                     isFlipped ? 'rotate-y-180' : ''

@@ -32,6 +32,8 @@ import type {
 } from '../types';
 import { SUPPORTED_LANGUAGES } from '../types';
 import { DojoExtensions } from './DojoExtensions';
+import { KineticPixelGlyphs } from './KineticPixelGlyphs';
+import { KineticMarquee, PixelScrambleText } from './KineticPrimitives';
 import { LiveRecallRing } from './LiveRecallRing';
 
 interface SpeechRecognitionInstance {
@@ -49,6 +51,7 @@ interface ReaderDojoViewProps {
   chapter: Chapter;
   attempts: DojoAttempt[];
   isOnline: boolean;
+  motionEnabled?: boolean;
   onBack: () => void;
   onSaveTranslation: (chapterId: string, lang: LanguageCode, translation: ChapterTranslation) => void;
   onMarkAudioCached: (chapterId: string, lang: LanguageCode) => void;
@@ -68,6 +71,7 @@ export function ReaderDojoView({
   chapter,
   attempts,
   isOnline,
+  motionEnabled = true,
   onBack,
   onSaveTranslation,
   onMarkAudioCached,
@@ -601,15 +605,45 @@ export function ReaderDojoView({
             </div>
           </div>
 
-          <p className="mt-4 font-mono text-xs uppercase text-ink-muted">
-            {chapter.bookTitle} · {chapter.author} · {chapter.readingMinutes} min read
-            {chapter.translations[selectedLang] ? '' : ' · showing English base'}
-          </p>
-          <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold tracking-tight text-ink">
-            {chapter.chapterTitle}
-          </h1>
+          <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="font-mono text-xs uppercase text-ink-muted">
+                {chapter.bookTitle} · {chapter.author} · {chapter.readingMinutes} min read
+                {chapter.translations[selectedLang] ? '' : ' · showing English base'}
+              </p>
+              <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold tracking-tight text-ink">
+                <PixelScrambleText text={chapter.chapterTitle} motionEnabled={motionEnabled} />
+              </h1>
+            </div>
+            <div className="hidden w-40 shrink-0 sm:block">
+              <KineticPixelGlyphs
+                text={latestResult ? `${latestResult.overallScore}%` : `${String(Math.min(60, elapsedSeconds)).padStart(2, '0')}S`}
+                motionEnabled={motionEnabled}
+                compact
+                caption="Live Dojo readout"
+              />
+            </div>
+          </div>
         </div>
       </div>
+
+      <KineticMarquee
+        direction="left"
+        variant="ink"
+        speed="fast"
+        items={[
+          '60S FEYNMAN DOJO',
+          'BULBUL TTS',
+          'MAYURA TRANSLATE',
+          'SAARAS STT',
+          'DICTATE CLEAN',
+          'TOKEN FACTORY',
+          'SAMVAAD VOICE TUTOR',
+          'SARVAM PRISM',
+          'CONTENT STUDIO',
+          'INDUS COWORK',
+        ]}
+      />
 
       {/* Hairline-divided 2-zone workspace */}
       <div className="mx-auto max-w-[1440px] grid grid-cols-1 lg:grid-cols-12">
@@ -700,10 +734,10 @@ export function ReaderDojoView({
                     key={idx}
                     type="button"
                     onClick={() => void handleToggleAudio(idx)}
-                    className={`block w-full px-3.5 py-2.5 text-left text-sm leading-relaxed transition-colors cursor-pointer ${
+                    className={`block w-full border-l-4 px-3.5 py-2.5 text-left text-sm leading-relaxed transition-all duration-150 cursor-pointer ${
                       active
-                        ? 'bg-poster font-semibold text-ink'
-                        : 'text-ink-muted hover:bg-surface hover:text-ink'
+                        ? 'border-l-vermilion bg-poster pl-5 font-semibold text-ink'
+                        : 'border-l-transparent text-ink-muted hover:bg-surface hover:pl-4 hover:text-ink'
                     }`}
                   >
                     {sentence}
