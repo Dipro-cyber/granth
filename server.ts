@@ -209,7 +209,7 @@ app.post('/api/translate', async (req: Request, res: Response) => {
 
 // Bulbul TTS: synthesize expressive Indian-language chapter audio
 app.post('/api/tts', async (req: Request, res: Response) => {
-  const text = asTrimmedString(req.body?.text, 2000);
+  const text = asTrimmedString(req.body?.text, 2800);
   const language = asLanguage(req.body?.language);
   const pace = typeof req.body?.pace === 'number' ? req.body.pace : 1.0;
 

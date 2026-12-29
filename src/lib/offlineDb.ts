@@ -47,6 +47,22 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
+function sanitizePersistedState(state: PersistedState): PersistedState {
+  const chapters = state.chapters.map((chapter) => {
+    const entries = Object.entries(chapter.translations ?? {});
+    const hasAiTranslation = entries.some(
+      ([, tr]) => tr && (tr.engine === 'sarvam-105b' || tr.engine === 'mayura-translate')
+    );
+    if (!hasAiTranslation) return chapter;
+    if (chapter.translations['en-IN']?.engine !== 'offline-local') return chapter;
+
+    const cleanedTranslations = { ...chapter.translations };
+    delete cleanedTranslations['en-IN'];
+    return { ...chapter, translations: cleanedTranslations };
+  });
+  return { ...state, chapters };
+}
+
 export async function loadPersistedState(): Promise<PersistedState> {
   try {
     const db = await openDatabase();
@@ -55,7 +71,7 @@ export async function loadPersistedState(): Promise<PersistedState> {
       const req = tx.objectStore(STORE_STATE).get('app_state');
       req.onsuccess = () => {
         if (req.result && Array.isArray(req.result.chapters)) {
-          resolve(req.result as PersistedState);
+          resolve(sanitizePersistedState(req.result as PersistedState));
         } else {
           const initial = getDefaultState();
           savePersistedState(initial).catch(() => {});
@@ -69,7 +85,7 @@ export async function loadPersistedState(): Promise<PersistedState> {
       const raw = localStorage.getItem(LS_FALLBACK_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as PersistedState;
-        if (Array.isArray(parsed.chapters)) return parsed;
+        if (Array.isArray(parsed.chapters)) return sanitizePersistedState(parsed);
       }
     } catch {
       // ignore storage errors

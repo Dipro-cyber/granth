@@ -38,6 +38,16 @@ function downloadJson(filename: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
+function downloadText(filename: string, content: string, mimeType = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function DojoExtensions({
   chapter,
   selectedLang,
@@ -116,19 +126,8 @@ export function DojoExtensions({
     setStudioStatus('');
 
     try {
-      let payload: unknown = {
-        product: 'content-studio',
-        model: 'bulbul:v4-flash',
-        chapterId: chapter.id,
-        bookTitle: chapter.bookTitle,
-        chapterTitle: chapter.chapterTitle,
-        sourceLanguage: selectedLang,
-        targetLanguages: ['hi-IN', 'ta-IN', 'te-IN', 'bn-IN', 'mr-IN'],
-        scriptText: audioScript,
-        srtPreview: buildSrtPreview(audioScript),
-        engine: 'offline-studio',
-        exportedAt: new Date().toISOString(),
-      };
+      let srtContent = buildSrtPreview(audioScript);
+      let engineLabel = 'offline-studio';
 
       if (isOnline) {
         try {
@@ -144,14 +143,21 @@ export function DojoExtensions({
               targetLanguages: ['hi-IN', 'ta-IN', 'te-IN', 'bn-IN', 'mr-IN'],
             }),
           });
-          if (res.ok) payload = await res.json();
+          if (res.ok) {
+            const payload = (await res.json()) as { srtPreview?: string; engine?: string };
+            if (typeof payload.srtPreview === 'string' && payload.srtPreview.trim()) {
+              srtContent = payload.srtPreview;
+            }
+            if (payload.engine) engineLabel = payload.engine;
+          }
         } catch {
-          // Use offline bundle
+          // Use offline SRT cues
         }
       }
 
-      downloadJson(`${chapter.id}-content-studio-pack.json`, payload);
-      setStudioStatus('Downloaded /voices/clone dubbing bundle + SRT cues.');
+      const filename = `${chapter.id}-${selectedLang}.srt`;
+      downloadText(filename, srtContent, 'application/x-subrip;charset=utf-8');
+      setStudioStatus(`Downloaded ${filename} (${engineLabel === 'offline-studio' ? 'offline SRT cues' : `live via ${engineLabel}`}).`);
     } finally {
       setIsExportingStudio(false);
     }

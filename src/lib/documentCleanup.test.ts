@@ -153,3 +153,29 @@ test('extractBookMetadata ignores trademarked marketing slogans in headlines', (
   assert.equal(meta.bookTitle, 'Zac');
   assert.equal(meta.author, 'Starfall');
 });
+
+test('extractCleanDocumentText strips publisher ads, store URLs, and worksheet promos while keeping story text', () => {
+  const result = extractCleanDocumentText([
+    {
+      page_num: 1,
+      blocks: [
+        {
+          layout_tag: 'paragraph',
+          reading_order: 1,
+          text: 'Visit Zac at Starfall.com® Where children have fun learning to read!™\n• Shop at store.starfall.com for curricula and educational products.\n• Find free worksheets, lesson plans, guides, and more on teach.starfall.com.',
+        },
+        {
+          layout_tag: 'paragraph',
+          reading_order: 2,
+          text: 'Zac is a rat. Zac sat on a can. The ants ran to the jam.',
+        },
+      ],
+    },
+  ]);
+
+  assert.ok(!result.text.includes('store.starfall.com'));
+  assert.ok(!result.text.includes('teach.starfall.com'));
+  assert.ok(!result.text.includes('Visit Zac at Starfall.com'));
+  assert.ok(result.text.includes('Zac is a rat.'));
+  assert.ok(result.text.includes('The ants ran to the jam.'));
+});

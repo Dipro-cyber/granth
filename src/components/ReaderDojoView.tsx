@@ -8,13 +8,19 @@ import {
   Pause,
   Play,
   Plus,
+  RotateCcw,
   Sparkles,
   Square,
   Volume2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  computeSentenceTimings,
   fetchAndCacheBulbulAudio,
+  findSentenceAtFraction,
+  formatAudioTime,
+  pauseBrowserTTS,
+  resumeBrowserTTS,
   speakWithBrowserTTS,
   stopBrowserTTS,
 } from '../lib/audioService';
@@ -67,6 +73,22 @@ function normalizeMatch(text: string): string {
     .trim();
 }
 
+function pickInitialLanguage(chapter: Chapter): LanguageCode {
+  const entries = Object.entries(chapter.translations) as Array<[LanguageCode, ChapterTranslation | undefined]>;
+  const byEngine = (engine: ChapterTranslation['engine']) =>
+    entries.find(([, tr]) => tr?.engine === engine)?.[0];
+
+  return (
+    byEngine('sarvam-105b') ??
+    (chapter.translations['en-IN']?.engine === 'seed' ? 'en-IN' : undefined) ??
+    byEngine('seed') ??
+    byEngine('mayura-translate') ??
+    (chapter.translations['en-IN'] ? 'en-IN' : undefined) ??
+    entries[0]?.[0] ??
+    'en-IN'
+  );
+}
+
 export function ReaderDojoView({
   chapter,
   attempts,
@@ -78,20 +100,25 @@ export function ReaderDojoView({
   onSaveAttempt,
   onAddMissedConceptsToCards,
 }: ReaderDojoViewProps) {
-  const initialLang: LanguageCode = chapter.translations['en-IN']
-    ? 'en-IN'
-    : (Object.keys(chapter.translations)[0] as LanguageCode) || 'en-IN';
+  const initialLang: LanguageCode = pickInitialLanguage(chapter);
   const [selectedLang, setSelectedLang] = useState<LanguageCode>(initialLang);
   const [isTranslating, setIsTranslating] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [hasStartedAudio, setHasStartedAudio] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const [audioEngineLabel, setAudioEngineLabel] = useState<string>('');
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [activeSentenceIdx, setActiveSentenceIdx] = useState(0);
+  const [audioProgress, setAudioProgress] = useState(0);
+  const [audioCurrentSec, setAudioCurrentSec] = useState(0);
+  const [audioDurationSec, setAudioDurationSec] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const karaokeTimerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const usingBrowserTtsRef = useRef(false);
 
   const [transcript, setTranscript] = useState('');
   const [transcriptEngine, setTranscriptEngine] = useState<DojoAttempt['transcriptEngine']>('typed');
@@ -126,6 +153,11 @@ export function ReaderDojoView({
       .filter(Boolean);
   }, [activeTranslation?.audioScript, activeTranslation?.summary]);
 
+  const sentenceTimings = useMemo(
+    () => computeSentenceTimings(sentences),
+    [sentences]
+  );
+
   const liveCoveredTerms = useMemo(() => {
     const clean = normalizeMatch(transcript);
     const hitSet = new Set<string>();
@@ -151,6 +183,12 @@ export function ReaderDojoView({
   }, [chapter.id, attempts]);
 
   useEffect(() => {
+    stopAllAudio(true);
+    setSelectedLang(pickInitialLanguage(chapter));
+    setAudioEngineLabel('');
+  }, [chapter.id]);
+
+  useEffect(() => {
     return () => {
       stopAllAudio();
       stopRecordingCleanup();
@@ -162,13 +200,27 @@ export function ReaderDojoView({
       window.clearInterval(karaokeTimerRef.current);
       karaokeTimerRef.current = null;
     }
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
   };
 
-  const stopAllAudio = () => {
+  const resetAudioState = () => {
+    setHasStartedAudio(false);
+    setIsPaused(false);
+    setActiveSentenceIdx(0);
+    setAudioProgress(0);
+    setAudioCurrentSec(0);
+  };
+
+  const stopAllAudio = (resetProgress = true) => {
     clearKaraokeTimer();
     stopBrowserTTS();
+    usingBrowserTtsRef.current = false;
     if (audioRef.current) {
       audioRef.current.pause();
+      audioRef.current.currentTime = 0;
       audioRef.current = null;
     }
     if (audioUrlRef.current) {
@@ -176,6 +228,10 @@ export function ReaderDojoView({
       audioUrlRef.current = null;
     }
     setIsPlaying(false);
+    if (resetProgress) {
+      resetAudioState();
+      setAudioDurationSec(0);
+    }
   };
 
   const stopRecordingCleanup = () => {
@@ -196,25 +252,44 @@ export function ReaderDojoView({
     setIsRecording(false);
   };
 
-  const startKaraokeProgression = (startIdx: number, durationMsPerSentence: number) => {
+  const startHtmlAudioSyncLoop = (audio: HTMLAudioElement) => {
     clearKaraokeTimer();
-    setActiveSentenceIdx(startIdx);
-    if (sentences.length <= 1) return;
+    const tick = () => {
+      if (!audioRef.current || audioRef.current !== audio) return;
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        const frac = Math.max(0, Math.min(1, audio.currentTime / audio.duration));
+        setAudioCurrentSec(audio.currentTime);
+        setAudioDurationSec(audio.duration);
+        setAudioProgress(frac);
+        setActiveSentenceIdx(findSentenceAtFraction(sentenceTimings, frac));
+      }
+      if (!audio.paused && !audio.ended) {
+        rafRef.current = window.requestAnimationFrame(tick);
+      }
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+  };
+
+  const startWeightedBrowserFallbackTimer = (startIdx: number, totalChars: number) => {
+    clearKaraokeTimer();
+    const startedAt = performance.now();
+    // Typical speech pace ~14.5 chars/sec at 1.0x
+    const estTotalMs = Math.max(3000, (totalChars / (14.5 * Math.max(0.6, playbackRate))) * 1000);
+    const startFrac = sentenceTimings[startIdx]?.startFrac ?? 0;
+    const spanFrac = Math.max(0.05, 1 - startFrac);
+
     karaokeTimerRef.current = window.setInterval(() => {
-      setActiveSentenceIdx((prev) => {
-        if (prev >= sentences.length - 1) {
-          clearKaraokeTimer();
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, durationMsPerSentence);
+      const elapsed = performance.now() - startedAt;
+      const frac = Math.min(1, startFrac + (elapsed / estTotalMs) * spanFrac);
+      setAudioProgress(frac);
+      setActiveSentenceIdx(findSentenceAtFraction(sentenceTimings, frac));
+      if (frac >= 1) clearKaraokeTimer();
+    }, 100);
   };
 
   const handleLanguageChange = async (lang: LanguageCode) => {
-    stopAllAudio();
+    stopAllAudio(true);
     setSelectedLang(lang);
-    setActiveSentenceIdx(0);
     setAudioEngineLabel('');
     if (chapter.translations[lang] || !isOnline) return;
 
@@ -259,32 +334,106 @@ export function ReaderDojoView({
     }
   };
 
+  const handlePauseAudio = () => {
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+      clearKaraokeTimer();
+      setIsPlaying(false);
+      setIsPaused(true);
+      return;
+    }
+    if (usingBrowserTtsRef.current && isPlaying) {
+      pauseBrowserTTS();
+      clearKaraokeTimer();
+      setIsPlaying(false);
+      setIsPaused(true);
+    }
+  };
+
+  const handleSeekFraction = (fraction: number) => {
+    const clamped = Math.max(0, Math.min(1, fraction));
+    setAudioProgress(clamped);
+    setHasStartedAudio(clamped > 0 || isPlaying);
+    setActiveSentenceIdx(findSentenceAtFraction(sentenceTimings, clamped));
+    if (audioRef.current && Number.isFinite(audioRef.current.duration) && audioRef.current.duration > 0) {
+      const targetSec = clamped * audioRef.current.duration;
+      audioRef.current.currentTime = targetSec;
+      setAudioCurrentSec(targetSec);
+      if (!audioRef.current.paused) {
+        startHtmlAudioSyncLoop(audioRef.current);
+      }
+    }
+  };
+
   const handleToggleAudio = async (fromSentenceIdx?: number) => {
+    // Pause in place when clicking the main button while playing
     if (isPlaying && fromSentenceIdx === undefined) {
-      stopAllAudio();
+      handlePauseAudio();
       return;
     }
 
-    stopAllAudio();
+    // Resume from exact paused position when clicking Play again
+    if (isPaused && fromSentenceIdx === undefined) {
+      if (audioRef.current) {
+        audioRef.current.playbackRate = playbackRate;
+        setIsPaused(false);
+        setIsPlaying(true);
+        await audioRef.current.play();
+        startHtmlAudioSyncLoop(audioRef.current);
+        return;
+      }
+      if (usingBrowserTtsRef.current) {
+        resumeBrowserTTS();
+        setIsPaused(false);
+        setIsPlaying(true);
+        return;
+      }
+    }
+
+    // If audio is already loaded (e.g. Bulbul WAV) and user clicks a sentence, seek directly!
+    if (
+      fromSentenceIdx !== undefined &&
+      audioRef.current &&
+      Number.isFinite(audioRef.current.duration) &&
+      audioRef.current.duration > 0
+    ) {
+      const frac = sentenceTimings[fromSentenceIdx]?.startFrac ?? 0;
+      const targetSec = frac * audioRef.current.duration;
+      audioRef.current.currentTime = targetSec;
+      audioRef.current.playbackRate = playbackRate;
+      setActiveSentenceIdx(fromSentenceIdx);
+      setAudioProgress(frac);
+      setAudioCurrentSec(targetSec);
+      setHasStartedAudio(true);
+      setIsPaused(false);
+      setIsPlaying(true);
+      await audioRef.current.play();
+      startHtmlAudioSyncLoop(audioRef.current);
+      return;
+    }
+
+    stopAllAudio(false);
     const startIdx = fromSentenceIdx ?? 0;
+    const startFrac = sentenceTimings[startIdx]?.startFrac ?? 0;
     const scriptToRead =
       fromSentenceIdx !== undefined
         ? sentences.slice(fromSentenceIdx).join(' ')
         : activeTranslation.audioScript;
 
+    setActiveSentenceIdx(startIdx);
+    setAudioProgress(startFrac);
+    setHasStartedAudio(true);
+    setIsPaused(false);
     setIsLoadingAudio(true);
     setAudioEngineLabel('');
 
     try {
-      const bulbul =
-        fromSentenceIdx === undefined
-          ? await fetchAndCacheBulbulAudio({
-              chapterId: chapter.id,
-              language: selectedLang,
-              text: activeTranslation.audioScript,
-              pace: playbackRate,
-            })
-          : null;
+      const bulbul = await fetchAndCacheBulbulAudio({
+        chapterId: chapter.id,
+        language: selectedLang,
+        text: activeTranslation.audioScript,
+        pace: 1.0,
+      });
 
       if (bulbul) {
         onMarkAudioCached(chapter.id, selectedLang);
@@ -293,44 +442,77 @@ export function ReaderDojoView({
         const audio = new Audio(url);
         audio.playbackRate = playbackRate;
         audio.onloadedmetadata = () => {
-          const totalMs = Number.isFinite(audio.duration)
-            ? (audio.duration * 1000) / Math.max(0.5, playbackRate)
-            : sentences.length * 3200;
-          const perSentence = Math.max(1600, totalMs / Math.max(1, sentences.length));
-          startKaraokeProgression(startIdx, perSentence);
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            setAudioDurationSec(audio.duration);
+            if (startFrac > 0) {
+              const targetSec = startFrac * audio.duration;
+              audio.currentTime = targetSec;
+              setAudioCurrentSec(targetSec);
+            }
+          }
+        };
+        audio.onplay = () => {
+          setIsPlaying(true);
+          setIsPaused(false);
+          startHtmlAudioSyncLoop(audio);
         };
         audio.onended = () => {
           clearKaraokeTimer();
           setIsPlaying(false);
+          setIsPaused(false);
+          setAudioProgress(1);
+          setActiveSentenceIdx(Math.max(0, sentences.length - 1));
+          if (Number.isFinite(audio.duration)) setAudioCurrentSec(audio.duration);
         };
         audio.onerror = () => {
           clearKaraokeTimer();
           setIsPlaying(false);
+          setIsPaused(false);
         };
         audioRef.current = audio;
+        usingBrowserTtsRef.current = false;
         setAudioEngineLabel(
           bulbul.engine === 'cached' ? 'Cached Bulbul audio' : 'Sarvam Bulbul TTS'
         );
         setIsPlaying(true);
         await audio.play();
+        startHtmlAudioSyncLoop(audio);
         return;
       }
 
+      const startCharOffset = sentenceTimings[startIdx]?.startChar ?? 0;
+      const fullLen = Math.max(1, activeTranslation.audioScript.length);
       const started = speakWithBrowserTTS({
         text: scriptToRead,
         language: selectedLang,
         rate: playbackRate,
-        onStart: () => setIsPlaying(true),
+        onStart: () => {
+          setIsPlaying(true);
+          setIsPaused(false);
+        },
+        onBoundary: (charIndex) => {
+          clearKaraokeTimer();
+          const frac = Math.max(0, Math.min(1, (startCharOffset + charIndex) / fullLen));
+          setAudioProgress(frac);
+          setActiveSentenceIdx(findSentenceAtFraction(sentenceTimings, frac));
+        },
         onEnd: () => {
           clearKaraokeTimer();
+          usingBrowserTtsRef.current = false;
           setIsPlaying(false);
+          setIsPaused(false);
+          setAudioProgress(1);
+          setActiveSentenceIdx(Math.max(0, sentences.length - 1));
         },
       });
       if (started) {
+        usingBrowserTtsRef.current = true;
         setAudioEngineLabel('Offline device voice');
         setIsPlaying(true);
-        startKaraokeProgression(startIdx, Math.max(2000, Math.round(3200 / playbackRate)));
+        startWeightedBrowserFallbackTimer(startIdx, scriptToRead.length);
       } else {
+        setHasStartedAudio(false);
+        setAudioProgress(0);
         setAudioEngineLabel('Audio playback unavailable in this browser');
       }
     } finally {
@@ -563,10 +745,8 @@ export function ReaderDojoView({
   };
 
   const isCachedAudio = chapter.offlineCachedAudioLangs.includes(selectedLang);
-  const audioProgressPct =
-    sentences.length > 1
-      ? Math.round(((activeSentenceIdx + 1) / sentences.length) * 100)
-      : 100;
+  const audioProgressPct = Math.round(Math.max(0, Math.min(1, audioProgress)) * 100);
+  const displaySentenceCount = hasStartedAudio ? activeSentenceIdx + 1 : 0;
   const ringPct = Math.min(100, Math.round((elapsedSeconds / 60) * 100));
   const timerLabel = `${Math.min(60, elapsedSeconds)}s`;
 
@@ -649,14 +829,20 @@ export function ReaderDojoView({
       <div className="mx-auto max-w-[1440px] grid grid-cols-1 lg:grid-cols-12">
         {/* LEFT (7 cols) */}
         <div className="space-y-6 border-b border-ink p-4 sm:p-6 lg:col-span-7 lg:border-b-0 lg:border-r">
-          <section className="border border-ink bg-surface p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
+          <section className="border border-ink bg-surface p-4 sm:p-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={() => void handleToggleAudio()}
                   disabled={isLoadingAudio}
-                  aria-label={isPlaying ? 'Pause audio brief' : 'Play audio brief'}
+                  aria-label={
+                    isPlaying
+                      ? 'Pause audio brief'
+                      : isPaused
+                        ? 'Resume audio brief'
+                        : 'Play audio brief'
+                  }
                   className="poster-btn-vermilion flex h-12 w-12 items-center justify-center shrink-0 cursor-pointer"
                 >
                   {isLoadingAudio ? (
@@ -667,59 +853,102 @@ export function ReaderDojoView({
                     <Play className="h-5 w-5 translate-x-[1px]" aria-hidden="true" />
                   )}
                 </button>
-                <div>
+                <div className="min-w-0">
                   <h2 className="font-mono text-xs font-bold uppercase text-ink">
                     Audio Brief ({SUPPORTED_LANGUAGES.find((l) => l.code === selectedLang)?.label})
                   </h2>
-                  <p className="text-xs text-ink-muted">
-                    {audioEngineLabel ||
-                      (isCachedAudio
-                        ? 'Cached on device for offline playback'
-                        : 'Bulbul TTS with offline voice fallback')}
+                  <p className="text-xs text-ink-muted truncate">
+                    {isPaused
+                      ? 'Paused · tap play to resume'
+                      : audioEngineLabel ||
+                        (isCachedAudio
+                          ? 'Cached on device for offline playback'
+                          : 'Bulbul TTS with offline voice fallback')}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-3">
-                <div className="flex h-6 items-end gap-0.5" aria-hidden="true">
-                  {[0, 120, 240, 80, 180].map((delay, idx) => (
-                    <span
-                      key={idx}
-                      className={`w-1 bg-ink ${isPlaying ? 'audio-wave-bar h-5' : 'h-2 opacity-30'}`}
-                      style={isPlaying ? { animationDelay: `${delay}ms` } : undefined}
-                    />
-                  ))}
+              <div className="flex items-center justify-between gap-2 sm:justify-end">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-5 items-end gap-0.5" aria-hidden="true">
+                    {[0, 120, 240, 80, 180].map((delay, idx) => (
+                      <span
+                        key={idx}
+                        className={`w-1 bg-ink ${isPlaying ? 'audio-wave-bar h-4' : 'h-1.5 opacity-30'}`}
+                        style={isPlaying ? { animationDelay: `${delay}ms` } : undefined}
+                      />
+                    ))}
+                  </div>
+                  <span className="font-mono text-[11px] font-semibold text-ink-muted tabular-nums">
+                    {audioDurationSec > 0
+                      ? `${formatAudioTime(audioCurrentSec)} / ${formatAudioTime(audioDurationSec)}`
+                      : isPaused
+                        ? 'Paused'
+                        : 'Ready'}
+                  </span>
                 </div>
-                <label htmlFor="audio-speed" className="sr-only">
-                  Playback speed
-                </label>
-                <select
-                  id="audio-speed"
-                  value={playbackRate}
-                  onChange={(e) => {
-                    const rate = Number(e.target.value);
-                    setPlaybackRate(rate);
-                    if (audioRef.current) audioRef.current.playbackRate = rate;
-                  }}
-                  className="border border-ink bg-bone px-2 py-1 font-mono text-xs font-semibold text-ink tabular-nums"
-                >
-                  <option value={0.85}>0.85x</option>
-                  <option value={1}>1.0x</option>
-                  <option value={1.25}>1.25x</option>
-                  <option value={1.5}>1.5x</option>
-                </select>
+
+                <div className="flex items-center gap-2">
+                  {(hasStartedAudio || isPaused || isPlaying) && (
+                    <button
+                      type="button"
+                      onClick={() => stopAllAudio(true)}
+                      aria-label="Restart audio brief"
+                      title="Restart from beginning"
+                      className="inline-flex h-8 w-8 items-center justify-center border border-ink bg-bone text-ink hover:bg-poster cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                  <label htmlFor="audio-speed" className="sr-only">
+                    Playback speed
+                  </label>
+                  <select
+                    id="audio-speed"
+                    value={playbackRate}
+                    onChange={(e) => {
+                      const rate = Number(e.target.value);
+                      setPlaybackRate(rate);
+                      if (audioRef.current) audioRef.current.playbackRate = rate;
+                    }}
+                    className="h-8 border border-ink bg-bone px-2 font-mono text-xs font-semibold text-ink tabular-nums"
+                  >
+                    <option value={0.85}>0.85x</option>
+                    <option value={1}>1.0x</option>
+                    <option value={1.25}>1.25x</option>
+                    <option value={1.5}>1.5x</option>
+                  </select>
+                </div>
               </div>
             </div>
 
-            <div className="mt-5 flex items-center gap-3">
-              <div className="h-2.5 flex-1 border border-ink bg-bone">
+            <div className="mt-4 flex items-center gap-3">
+              <div
+                role="slider"
+                tabIndex={0}
+                aria-label="Audio brief progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={audioProgressPct}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width > 0) {
+                    handleSeekFraction((e.clientX - rect.left) / rect.width);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowRight') handleSeekFraction(audioProgress + 0.1);
+                  if (e.key === 'ArrowLeft') handleSeekFraction(audioProgress - 0.1);
+                }}
+                className="relative h-3 flex-1 border border-ink bg-bone cursor-pointer"
+              >
                 <div
-                  className="h-full bg-vermilion transition-all duration-300"
+                  className="h-full bg-vermilion transition-[width] duration-100 ease-linear"
                   style={{ width: `${audioProgressPct}%` }}
                 />
               </div>
-              <span className="font-mono text-xs font-semibold text-ink tabular-nums">
-                {activeSentenceIdx + 1}/{Math.max(1, sentences.length)}
+              <span className="font-mono text-xs font-semibold text-ink tabular-nums shrink-0">
+                {displaySentenceCount}/{Math.max(1, sentences.length)}
               </span>
             </div>
 
@@ -728,7 +957,7 @@ export function ReaderDojoView({
                 Click any sentence to jump audio playback
               </p>
               {sentences.map((sentence, idx) => {
-                const active = idx === activeSentenceIdx;
+                const active = hasStartedAudio && idx === activeSentenceIdx;
                 return (
                   <button
                     key={idx}
@@ -736,7 +965,7 @@ export function ReaderDojoView({
                     onClick={() => void handleToggleAudio(idx)}
                     className={`block w-full border-l-4 px-3.5 py-2.5 text-left text-sm leading-relaxed transition-all duration-150 cursor-pointer ${
                       active
-                        ? 'border-l-vermilion bg-poster pl-5 font-semibold text-ink'
+                        ? 'border-l-vermilion bg-poster pl-4 sm:pl-5 font-semibold text-ink'
                         : 'border-l-transparent text-ink-muted hover:bg-surface hover:pl-4 hover:text-ink'
                     }`}
                   >

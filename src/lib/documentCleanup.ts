@@ -84,7 +84,20 @@ function cleanBlockText(block: DocAiBlock): string {
     .trim();
 }
 
-function collectPagesText(pages: DocAiPage[], skipNoiseTags: boolean): string {
+const BOILERPLATE_LINE_RE =
+  /(?:\b(?:shop at|visit\b.{0,40}\.(?:com|org|net)|find free worksheets|lesson plans,\s*guides|discover even more interactive|curricula and educational products|all rights reserved|p\.o\. box|isbn\b|this book belongs to)\b|copyright\s*(?:\u00a9|\d{4})|©\s*\d{4})/i;
+
+export function isBoilerplateLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return true;
+  return BOILERPLATE_LINE_RE.test(trimmed);
+}
+
+function collectPagesText(
+  pages: DocAiPage[],
+  skipNoiseTags: boolean,
+  skipBoilerplate = skipNoiseTags
+): string {
   const pageTexts: string[] = [];
 
   for (const page of pages) {
@@ -99,6 +112,14 @@ function collectPagesText(pages: DocAiPage[], skipNoiseTags: boolean): string {
         return !NOISE_LAYOUT_TAGS.has(tag);
       })
       .map(cleanBlockText)
+      .flatMap((blockText) =>
+        skipBoilerplate
+          ? blockText
+              .split('\n')
+              .map((l) => l.trim())
+              .filter((l) => l.length > 0 && !isBoilerplateLine(l))
+          : [blockText]
+      )
       .filter((line) => line.length > 0);
 
     if (lines.length > 0) {
@@ -113,19 +134,25 @@ function collectPagesText(pages: DocAiPage[], skipNoiseTags: boolean): string {
  * Extracts clean reading text from Sarvam Document AI pages:
  * - Preserves reading_order and keeps real captions (e.g. `image-caption`)
  * - Drops noisy layout tags (`image` descriptions, `header`, `footer`, `page-number`, `footnote`, `placeholder-text`)
+ * - Filters publisher ad, store URL, and copyright boilerplate lines
  * - Converts HTML tables into clean plain-text lines
- * - Falls back to all blocks if every block in the document is an `image` description
+ * - Falls back progressively if filtering removes every block
  */
 export function extractCleanDocumentText(pages: DocAiPage[]): {
   text: string;
   pagesProcessed: number;
 } {
-  const filtered = collectPagesText(pages, true);
+  const filtered = collectPagesText(pages, true, true);
   if (filtered.length > 0) {
     return { text: filtered, pagesProcessed: pages.length };
   }
 
-  const fallback = collectPagesText(pages, false);
+  const noNoiseTags = collectPagesText(pages, true, false);
+  if (noNoiseTags.length > 0) {
+    return { text: noNoiseTags, pagesProcessed: pages.length };
+  }
+
+  const fallback = collectPagesText(pages, false, false);
   return { text: fallback, pagesProcessed: pages.length };
 }
 

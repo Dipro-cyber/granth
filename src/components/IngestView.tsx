@@ -242,7 +242,6 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
                     ? data.keyConcepts
                     : finalChapter.keyConcepts,
                 translations: {
-                  ...finalChapter.translations,
                   [language]: {
                     summary: data.summary,
                     audioScript: data.audioScript || data.summary,

@@ -73,17 +73,18 @@ export async function summarizeWithSarvam105B(params: {
   const langLabel = params.language === 'hinglish' ? 'conversational Hinglish (Roman script mixing Hindi & English)' : toSarvamLangCode(params.language);
   const systemPrompt = [
     'You are Granth, an expert vernacular reading coach.',
-    'Convert the given book chapter excerpt into a concise JSON study pack.',
+    'Convert the given book chapter into a concise, accurate JSON study pack.',
+    'Ignore publisher ads, website URLs, store links, membership promos, copyright notices, ISBNs, page headers/footers, and cover boilerplate — focus strictly on the actual story, lessons, or content.',
     'Return ONLY valid JSON with keys:',
-    'summary (string, 2-3 sentences),',
-    'audioScript (string, warm spoken monologue 80-130 words ready for TTS),',
+    'summary (string, 3-4 sentences covering the full chapter arc),',
+    'audioScript (string, warm engaging spoken monologue of 140-220 words covering the beginning, key events/ideas, and ending/takeaway, ready for TTS),',
     'takeaways (array of 3-4 crisp bullet strings),',
     'feynmanPrompt (string, 1 challenge asking the learner to explain back in 60 seconds),',
     'keyConcepts (array of 3-4 objects with {term, explanation, keywords}),',
     'draftCards (array of 3-4 objects with {front, back, conceptTerm}).',
   ].join(' ');
 
-  const userPrompt = `Book: ${params.bookTitle} by ${params.author}\nChapter: ${params.chapterTitle}\nTarget Language: ${langLabel}\n\nExcerpt:\n${params.sourceText.slice(0, 6000)}`;
+  const userPrompt = `Book: ${params.bookTitle} by ${params.author}\nChapter: ${params.chapterTitle}\nTarget Language: ${langLabel}\n\nChapter Text:\n${params.sourceText.slice(0, 12000)}`;
 
   try {
     const res = await fetch(`${getBaseUrl()}/v1/chat/completions`, {
@@ -91,9 +92,10 @@ export async function summarizeWithSarvam105B(params: {
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         model: 'sarvam-105b',
-        temperature: 0.35,
-        max_tokens: 6000,
+        temperature: 0.3,
+        max_tokens: 8192,
         reasoning_effort: 'low',
+        response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -181,6 +183,84 @@ export async function translateWithMayura(params: {
 /**
  * Bulbul TTS (bulbul:v3 at /text-to-speech) — Natural Indian-language speech synthesis.
  */
+function splitTextForBulbul(text: string, maxChars = 460): string[] {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  if (cleaned.length <= maxChars) return [cleaned];
+
+  const sentences = cleaned.split(/(?<=[.!?।])\s+/);
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const rawSentence of sentences) {
+    const sentence = rawSentence.trim();
+    if (!sentence) continue;
+    if (sentence.length > maxChars) {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      const words = sentence.split(/\s+/);
+      let part = '';
+      for (const word of words) {
+        const candidate = part ? `${part} ${word}` : word;
+        if (candidate.length > maxChars && part) {
+          chunks.push(part);
+          part = word.slice(0, maxChars);
+        } else {
+          part = candidate;
+        }
+      }
+      if (part) chunks.push(part);
+      continue;
+    }
+
+    const candidate = current ? `${current} ${sentence}` : sentence;
+    if (candidate.length > maxChars && current) {
+      chunks.push(current);
+      current = sentence;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.slice(0, 6);
+}
+
+function findWavDataChunk(buf: Buffer): { headerEnd: number; dataStart: number; dataSize: number } | null {
+  if (buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
+    return null;
+  }
+  let offset = 12;
+  while (offset + 8 <= buf.length) {
+    const id = buf.toString('ascii', offset, offset + 4);
+    const size = buf.readUInt32LE(offset + 4);
+    const chunkDataStart = offset + 8;
+    if (id === 'data') {
+      const clampedSize = Math.min(size, buf.length - chunkDataStart);
+      return { headerEnd: chunkDataStart, dataStart: chunkDataStart, dataSize: clampedSize };
+    }
+    offset = chunkDataStart + size + (size % 2);
+  }
+  return null;
+}
+
+function concatWavBuffers(buffers: Buffer[]): Buffer {
+  if (buffers.length === 1) return buffers[0];
+  const parsed = buffers.map((b) => ({ buf: b, info: findWavDataChunk(b) }));
+  if (parsed.some((p) => !p.info)) return buffers[0];
+
+  const first = parsed[0];
+  const header = Buffer.from(first.buf.subarray(0, first.info!.headerEnd));
+  const pcmParts = parsed.map((p) => p.buf.subarray(p.info!.dataStart, p.info!.dataStart + p.info!.dataSize));
+  const totalPcmBytes = pcmParts.reduce((acc, part) => acc + part.length, 0);
+
+  // Rewrite RIFF chunk size and data subchunk size
+  header.writeUInt32LE(header.length - 8 + totalPcmBytes, 4);
+  header.writeUInt32LE(totalPcmBytes, header.length - 4);
+  return Buffer.concat([header, ...pcmParts]);
+}
+
 export async function synthesizeWithBulbul(params: {
   text: string;
   language: LanguageCode;
@@ -189,25 +269,33 @@ export async function synthesizeWithBulbul(params: {
 }): Promise<{ audioBase64: string; mimeType: string } | null> {
   if (!isSarvamConfigured()) return null;
   const targetLang = toSarvamLangCode(params.language);
+  const chunks = splitTextForBulbul(params.text, 460);
+  if (chunks.length === 0) return null;
 
   try {
-    const res = await fetch(`${getBaseUrl()}/text-to-speech`, {
-      method: 'POST',
-      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        inputs: [params.text.slice(0, 1400)],
-        target_language_code: targetLang,
-        ...(params.speaker ? { speaker: params.speaker } : { speaker: 'ritu' }),
-        pace: Math.min(1.6, Math.max(0.7, params.pace ?? 1.0)),
-        model: 'bulbul:v3',
-        enable_preprocessing: true,
-      }),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { audios?: string[] };
-    const first = data.audios?.[0];
-    if (!first) return null;
-    return { audioBase64: first, mimeType: 'audio/wav' };
+    const wavBuffers: Buffer[] = [];
+    for (const chunk of chunks) {
+      const res = await fetch(`${getBaseUrl()}/text-to-speech`, {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          inputs: [chunk],
+          target_language_code: targetLang,
+          ...(params.speaker ? { speaker: params.speaker } : { speaker: 'ritu' }),
+          pace: Math.min(1.6, Math.max(0.7, params.pace ?? 1.0)),
+          model: 'bulbul:v3',
+          enable_preprocessing: true,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { audios?: string[] };
+      const first = data.audios?.[0];
+      if (!first) return null;
+      wavBuffers.push(Buffer.from(first, 'base64'));
+    }
+
+    const combined = concatWavBuffers(wavBuffers);
+    return { audioBase64: combined.toString('base64'), mimeType: 'audio/wav' };
   } catch {
     return null;
   }

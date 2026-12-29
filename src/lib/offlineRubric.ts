@@ -177,20 +177,46 @@ export function buildChapterPackLocally(params: {
   language: LanguageCode;
   sourceKind?: Chapter['sourceKind'];
 }): { chapter: Chapter; draftCards: Array<{ front: string; back: string; conceptTerm: string }> } {
-  const rawSentences = params.sourceText
+  const allSentences = params.sourceText
     .replace(/\r/g, '\n')
     .split(/(?<=[.!?।])\s+|\n{2,}/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 24);
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter((s) => s.length > 20);
 
-  const takeaways = (rawSentences.slice(0, 4).length > 0
-    ? rawSentences.slice(0, 4)
+  const nonBoilerplate = allSentences.filter(
+    (s) =>
+      !/(?:\b(?:shop at|visit\b.{0,40}\.(?:com|org|net)|find free worksheets|lesson plans,\s*guides|discover even more interactive|curricula and educational products|all rights reserved|p\.o\. box|isbn\b|this book belongs to)\b|copyright\s*(?:\u00a9|\d{4})|©\s*\d{4})/i.test(
+        s
+      )
+  );
+  const rawSentences = nonBoilerplate.length > 0 ? nonBoilerplate : allSentences;
+
+  // Spread selection across the entire chapter rather than only the opening/cover lines
+  const pickSpread = (items: string[], maxCount: number): string[] => {
+    if (items.length <= maxCount) return items;
+    const picked: string[] = [];
+    for (let i = 0; i < maxCount; i += 1) {
+      const idx = Math.round((i * (items.length - 1)) / (maxCount - 1));
+      const candidate = items[idx];
+      if (candidate && !picked.includes(candidate)) picked.push(candidate);
+    }
+    return picked;
+  };
+
+  const takeaways = (rawSentences.length > 0
+    ? pickSpread(rawSentences, 4)
     : [params.sourceText.trim().slice(0, 180)]
   ).map((s) => (s.length > 200 ? `${s.slice(0, 197)}…` : s));
 
+  const briefSentences =
+    rawSentences.length > 0
+      ? pickSpread(rawSentences, 6).map((s) => (s.length > 240 ? `${s.slice(0, 237)}…` : s))
+      : takeaways;
+
   // Frequency-based keyword extraction for key concepts
+  const cleanedForFreq = rawSentences.length > 0 ? rawSentences.join(' ') : params.sourceText;
   const freq = new Map<string, number>();
-  const words = normalize(params.sourceText).split(' ');
+  const words = normalize(cleanedForFreq).split(' ');
   for (const w of words) {
     if (w.length < 5 || STOP_WORDS.has(w) || /^\d+$/.test(w)) continue;
     freq.set(w, (freq.get(w) ?? 0) + 1);
@@ -224,8 +250,8 @@ export function buildChapterPackLocally(params: {
   const summary = takeaways.slice(0, 3).join(' ');
   const audioScript =
     params.language === 'hinglish'
-      ? `Chaliye "${params.chapterTitle}" ko simple shabdon mein samajhte hain. ${takeaways.join(' ')} Ab aap apne words mein 60 second ka recap record karein.`
-      : `${params.chapterTitle}, from ${params.bookTitle}. Here is what matters most. ${takeaways.join(' ')} Now try explaining this back in your own words in sixty seconds.`;
+      ? `Chaliye "${params.chapterTitle}" ko simple shabdon mein samajhte hain. ${briefSentences.join(' ')} Ab aap apne words mein 60 second ka recap record karein.`
+      : `${params.chapterTitle}, from ${params.bookTitle}. Here is what matters most. ${briefSentences.join(' ')} Now try explaining this back in your own words in sixty seconds.`;
 
   const feynmanPrompt = `Imagine explaining "${params.chapterTitle}" to a curious friend in 60 seconds without looking at your notes. Cover ${keyConcepts
     .map((c) => c.term)
@@ -241,7 +267,7 @@ export function buildChapterPackLocally(params: {
     updatedAt: Date.now(),
   };
 
-  const wordCount = words.length;
+  const wordCount = normalize(params.sourceText).split(' ').filter(Boolean).length;
   const readingMinutes = Math.max(1, Math.round(wordCount / 180));
 
   const chapter: Chapter = {
@@ -257,14 +283,6 @@ export function buildChapterPackLocally(params: {
     keyConcepts,
     translations: {
       [params.language]: translation,
-      ...(params.language !== 'en-IN'
-        ? {
-            'en-IN': {
-              ...translation,
-              audioScript: `${params.chapterTitle}, from ${params.bookTitle}. ${takeaways.join(' ')}`,
-            },
-          }
-        : {}),
     },
     bestMastery: 0,
     createdAt: Date.now(),

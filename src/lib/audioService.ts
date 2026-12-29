@@ -54,12 +54,58 @@ export async function fetchAndCacheBulbulAudio(params: {
   }
 }
 
+export interface SentenceTiming {
+  index: number;
+  startFrac: number;
+  endFrac: number;
+  startChar: number;
+}
+
+/**
+ * Estimates relative spoken duration per sentence using character weight + small
+ * pause bias after each sentence so short and long lines stay synced with audio.
+ */
+export function computeSentenceTimings(sentences: string[]): SentenceTiming[] {
+  if (sentences.length === 0) return [];
+  const weights = sentences.map((s) => Math.max(8, s.replace(/\s+/g, ' ').trim().length + 6));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+
+  let cursorWeight = 0;
+  let cursorChar = 0;
+  return sentences.map((s, index) => {
+    const startFrac = cursorWeight / totalWeight;
+    cursorWeight += weights[index];
+    const endFrac = index === sentences.length - 1 ? 1 : cursorWeight / totalWeight;
+    const startChar = cursorChar;
+    cursorChar += s.length + 1;
+    return { index, startFrac, endFrac, startChar };
+  });
+}
+
+export function findSentenceAtFraction(timings: SentenceTiming[], fraction: number): number {
+  if (timings.length === 0) return 0;
+  const f = Math.max(0, Math.min(1, fraction));
+  for (let i = timings.length - 1; i >= 0; i -= 1) {
+    if (f >= timings[i].startFrac) return i;
+  }
+  return 0;
+}
+
+export function formatAudioTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 export function speakWithBrowserTTS(params: {
   text: string;
   language: LanguageCode;
   rate: number;
   onStart?: () => void;
   onEnd?: () => void;
+  onBoundary?: (charIndex: number) => void;
 }): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return false;
@@ -71,11 +117,28 @@ export function speakWithBrowserTTS(params: {
   utterance.rate = params.rate;
 
   utterance.onstart = () => params.onStart?.();
+  utterance.onboundary = (event) => {
+    if (typeof event.charIndex === 'number') {
+      params.onBoundary?.(event.charIndex);
+    }
+  };
   utterance.onend = () => params.onEnd?.();
   utterance.onerror = () => params.onEnd?.();
 
   window.speechSynthesis.speak(utterance);
   return true;
+}
+
+export function pauseBrowserTTS(): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.pause();
+  }
+}
+
+export function resumeBrowserTTS(): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.resume();
+  }
 }
 
 export function stopBrowserTTS(): void {
