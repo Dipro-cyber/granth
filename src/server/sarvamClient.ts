@@ -155,9 +155,10 @@ export async function translateWithMayura(params: {
   targetLang: LanguageCode;
 }): Promise<string | null> {
   if (!isSarvamConfigured()) return null;
+  if (params.sourceLang === params.targetLang) return params.text;
   const target = toSarvamLangCode(params.targetLang);
-  const source = toSarvamLangCode(params.sourceLang);
-  if (target === source) return params.text;
+  const source = params.sourceLang === 'hinglish' ? 'auto' : toSarvamLangCode(params.sourceLang);
+  if (source !== 'auto' && target === source) return params.text;
 
   try {
     const res = await fetch(`${getBaseUrl()}/translate`, {
@@ -175,6 +176,100 @@ export async function translateWithMayura(params: {
     if (!res.ok) return null;
     const data = (await res.json()) as { translated_text?: string };
     return data.translated_text ? String(data.translated_text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Translates a full Roman-script Hinglish chapter pack cleanly into natural English or
+ * Indic scripts without mangling technical terms or phonics patterns.
+ */
+export async function translateBundleWithSarvam105B(params: {
+  sourceLang: LanguageCode;
+  targetLang: LanguageCode;
+  summary: string;
+  audioScript: string;
+  feynmanPrompt: string;
+  takeaways: string[];
+}): Promise<{
+  summary: string;
+  audioScript: string;
+  feynmanPrompt: string;
+  takeaways: string[];
+} | null> {
+  if (!isSarvamConfigured()) return null;
+  const SCRIPT_TARGETS: Record<LanguageCode, string> = {
+    'en-IN': 'natural, clear English',
+    hinglish: 'conversational Hinglish (Roman script mixing Hindi and English)',
+    'hi-IN': 'Hindi written in Devanagari script',
+    'ta-IN': 'Tamil written in Tamil script',
+    'te-IN': 'Telugu written in Telugu script',
+    'kn-IN': 'Kannada written in Kannada script',
+    'bn-IN': 'Bengali written in Bengali script',
+    'mr-IN': 'Marathi written in Devanagari script',
+    'gu-IN': 'Gujarati written in Gujarati script',
+    'ml-IN': 'Malayalam written in Malayalam script',
+    'pa-IN': 'Punjabi written in Gurmukhi script',
+    'or-IN': 'Odia written in Odia script',
+  };
+  const targetLabel = SCRIPT_TARGETS[params.targetLang] ?? 'natural, clear English';
+
+  const takeawaysBlock = params.takeaways.map((t) => `- ${t}`).join('\n');
+  const userContent = [
+    `SUMMARY: ${params.summary}`,
+    `AUDIO SCRIPT: ${params.audioScript}`,
+    `FEYNMAN PROMPT: ${params.feynmanPrompt}`,
+    `TAKEAWAYS:\n${takeawaysBlock}`,
+  ].join('\n\n');
+
+  try {
+    const res = await fetch(`${getBaseUrl()}/v1/chat/completions`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        model: 'sarvam-105b',
+        temperature: 0.2,
+        max_tokens: 4096,
+        reasoning_effort: 'low',
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content:
+              `Translate the ${params.sourceLang} reading notes into ${targetLabel}. Do not leave untranslated source words (except proper nouns and quoted phonics sounds like at, an, am, ap). Return ONLY a JSON object with keys: summary (string), audioScript (string), feynmanPrompt (string), takeaways (array of strings matching the input count).`,
+          },
+          {
+            role: 'user',
+            content: userContent,
+          },
+        ],
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const raw = data.choices?.[0]?.message?.content?.trim();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      summary?: unknown;
+      audioScript?: unknown;
+      feynmanPrompt?: unknown;
+      takeaways?: unknown;
+    };
+    const nextSummary = String(parsed.summary || '').trim();
+    if (!nextSummary || nextSummary.toLowerCase() === params.summary.trim().toLowerCase()) {
+      return null;
+    }
+    return {
+      summary: nextSummary,
+      audioScript: String(parsed.audioScript || nextSummary),
+      feynmanPrompt: String(parsed.feynmanPrompt || params.feynmanPrompt),
+      takeaways: Array.isArray(parsed.takeaways)
+        ? parsed.takeaways.map(String)
+        : params.takeaways,
+    };
   } catch {
     return null;
   }

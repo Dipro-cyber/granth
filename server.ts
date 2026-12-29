@@ -24,6 +24,7 @@ import {
   synthesizeWithBulbul,
   transcribeWithDictate,
   transcribeWithSaaras,
+  translateBundleWithSarvam105B,
   translateWithMayura,
 } from './src/server/sarvamClient';
 import type { KeyConcept, LanguageCode } from './src/types';
@@ -184,6 +185,24 @@ app.post('/api/translate', async (req: Request, res: Response) => {
   if (!isSarvamConfigured()) {
     res.json({ engine: 'offline-local', fallback: true });
     return;
+  }
+
+  if (sourceLang === 'hinglish' && targetLang !== 'hinglish') {
+    const translated = await translateBundleWithSarvam105B({
+      sourceLang,
+      targetLang,
+      summary,
+      audioScript: audioScript || summary,
+      feynmanPrompt,
+      takeaways,
+    });
+    if (translated) {
+      res.json({
+        engine: 'mayura-translate',
+        ...translated,
+      });
+      return;
+    }
   }
 
   const [tSummary, tScript, tPrompt, ...tTakeaways] = await Promise.all([

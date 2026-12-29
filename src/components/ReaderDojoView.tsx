@@ -293,8 +293,14 @@ export function ReaderDojoView({
     setAudioEngineLabel('');
     if (chapter.translations[lang] || !isOnline) return;
 
-    const base = chapter.translations['en-IN'] ?? Object.values(chapter.translations)[0];
-    if (!base) return;
+    const entries = Object.entries(chapter.translations) as Array<[LanguageCode, ChapterTranslation | undefined]>;
+    const baseEntry =
+      (chapter.translations['en-IN'] ? (['en-IN', chapter.translations['en-IN']] as const) : undefined) ??
+      entries.find(([, tr]) => tr?.engine === 'sarvam-105b') ??
+      entries.find(([, tr]) => tr?.engine === 'seed') ??
+      entries.find(([, tr]) => Boolean(tr));
+    if (!baseEntry || !baseEntry[1]) return;
+    const [baseLang, base] = baseEntry;
 
     setIsTranslating(true);
     try {
@@ -302,7 +308,7 @@ export function ReaderDojoView({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sourceLang: 'en-IN',
+          sourceLang: baseLang,
           targetLang: lang,
           summary: base.summary,
           audioScript: base.audioScript,
@@ -313,6 +319,7 @@ export function ReaderDojoView({
       if (res.ok) {
         const data = (await res.json()) as {
           fallback?: boolean;
+          engine?: ChapterTranslation['engine'];
           summary?: string;
           audioScript?: string;
           feynmanPrompt?: string;
@@ -324,7 +331,7 @@ export function ReaderDojoView({
             audioScript: data.audioScript || data.summary,
             feynmanPrompt: data.feynmanPrompt || base.feynmanPrompt,
             takeaways: data.takeaways || base.takeaways,
-            engine: 'mayura-translate',
+            engine: data.engine || 'mayura-translate',
             updatedAt: Date.now(),
           });
         }
@@ -475,8 +482,16 @@ export function ReaderDojoView({
           bulbul.engine === 'cached' ? 'Cached Bulbul audio' : 'Sarvam Bulbul TTS'
         );
         setIsPlaying(true);
-        await audio.play();
-        startHtmlAudioSyncLoop(audio);
+        try {
+          await audio.play();
+          if (audioRef.current === audio) {
+            startHtmlAudioSyncLoop(audio);
+          }
+        } catch {
+          if (audioRef.current === audio) {
+            setIsPlaying(false);
+          }
+        }
         return;
       }
 

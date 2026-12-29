@@ -2,8 +2,23 @@ import type { LanguageCode } from '../types';
 import { SUPPORTED_LANGUAGES } from '../types';
 import { cacheAudioBlob, getCachedAudioBlob } from './offlineDb';
 
-export function makeAudioCacheKey(chapterId: string, language: LanguageCode): string {
-  return `tts:${chapterId}:${language}`;
+export function hashScriptText(text: string): string {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+export function makeAudioCacheKey(
+  chapterId: string,
+  language: LanguageCode,
+  text?: string
+): string {
+  if (!text) return `tts:${chapterId}:${language}`;
+  return `tts:${chapterId}:${language}:${hashScriptText(text)}`;
 }
 
 export function base64ToBlob(base64: string, mimeType: string): Blob {
@@ -21,7 +36,7 @@ export async function fetchAndCacheBulbulAudio(params: {
   text: string;
   pace?: number;
 }): Promise<{ blob: Blob; engine: 'bulbul-v3' | 'cached' } | null> {
-  const cacheKey = makeAudioCacheKey(params.chapterId, params.language);
+  const cacheKey = makeAudioCacheKey(params.chapterId, params.language, params.text);
   const cached = await getCachedAudioBlob(cacheKey);
   if (cached) {
     return { blob: cached, engine: 'cached' };

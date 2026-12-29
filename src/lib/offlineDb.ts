@@ -47,18 +47,51 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
+const STALE_TRANSLATION_BOILERPLATE_RE =
+  /(?:store\.starfall\.com|teach\.starfall\.com|starfall\.com|find free worksheets|shop at\b|curricula and educational products)/i;
+
 function sanitizePersistedState(state: PersistedState): PersistedState {
   const chapters = state.chapters.map((chapter) => {
+    if (chapter.sourceKind === 'seed') return chapter;
     const entries = Object.entries(chapter.translations ?? {});
-    const hasAiTranslation = entries.some(
-      ([, tr]) => tr && (tr.engine === 'sarvam-105b' || tr.engine === 'mayura-translate')
+    const primaryAiEntry = entries.find(
+      ([, tr]) =>
+        tr &&
+        tr.engine === 'sarvam-105b' &&
+        !STALE_TRANSLATION_BOILERPLATE_RE.test(tr.audioScript) &&
+        !STALE_TRANSLATION_BOILERPLATE_RE.test(tr.summary)
     );
-    if (!hasAiTranslation) return chapter;
-    if (chapter.translations['en-IN']?.engine !== 'offline-local') return chapter;
+    if (!primaryAiEntry) return chapter;
+    const [primaryLang, primaryTr] = primaryAiEntry;
+    if (!primaryTr) return chapter;
 
     const cleanedTranslations = { ...chapter.translations };
-    delete cleanedTranslations['en-IN'];
-    return { ...chapter, translations: cleanedTranslations };
+    const removedLangs = new Set<string>();
+
+    for (const [lang, tr] of entries) {
+      if (lang === primaryLang || !tr) continue;
+      const isBoilerplate =
+        STALE_TRANSLATION_BOILERPLATE_RE.test(tr.audioScript) ||
+        STALE_TRANSLATION_BOILERPLATE_RE.test(tr.summary);
+      const isExactDuplicate =
+        tr.summary.trim() === primaryTr.summary.trim() &&
+        tr.audioScript.trim() === primaryTr.audioScript.trim();
+      const isStaleOffline = tr.engine === 'offline-local';
+
+      if (isBoilerplate || isExactDuplicate || isStaleOffline) {
+        delete cleanedTranslations[lang as keyof typeof cleanedTranslations];
+        removedLangs.add(lang);
+      }
+    }
+
+    if (removedLangs.size === 0) return chapter;
+    return {
+      ...chapter,
+      translations: cleanedTranslations,
+      offlineCachedAudioLangs: (chapter.offlineCachedAudioLangs ?? []).filter(
+        (lang) => !removedLangs.has(lang)
+      ),
+    };
   });
   return { ...state, chapters };
 }
