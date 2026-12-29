@@ -25,6 +25,8 @@ import {
   transcribeWithDictate,
   transcribeWithSaaras,
   translateBundleWithSarvam105B,
+  translateConceptsList,
+  translateFlashcardPair,
   translateWithMayura,
 } from './src/server/sarvamClient';
 import type { KeyConcept, LanguageCode } from './src/types';
@@ -187,28 +189,50 @@ app.post('/api/translate', async (req: Request, res: Response) => {
     return;
   }
 
+  const rawConcepts = Array.isArray(req.body?.concepts) ? req.body.concepts : [];
+  const concepts = rawConcepts
+    .slice(0, 8)
+    .map((c: unknown, idx: number) => {
+      const obj = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+      return {
+        id: asTrimmedString(obj.id, 60) || `c-${idx}`,
+        term: asTrimmedString(obj.term, 100),
+        explanation: asTrimmedString(obj.explanation, 500),
+      };
+    })
+    .filter((c: { term: string; explanation: string }) => c.term.length > 0 && c.explanation.length > 0);
+
   if (sourceLang === 'hinglish' && targetLang !== 'hinglish') {
-    const translated = await translateBundleWithSarvam105B({
-      sourceLang,
-      targetLang,
-      summary,
-      audioScript: audioScript || summary,
-      feynmanPrompt,
-      takeaways,
-    });
+    const [translated, tConcepts] = await Promise.all([
+      translateBundleWithSarvam105B({
+        sourceLang,
+        targetLang,
+        summary,
+        audioScript: audioScript || summary,
+        feynmanPrompt,
+        takeaways,
+      }),
+      concepts.length > 0
+        ? translateConceptsList({ concepts, sourceLang, targetLang })
+        : Promise.resolve([]),
+    ]);
     if (translated) {
       res.json({
         engine: 'mayura-translate',
         ...translated,
+        ...(tConcepts.length > 0 ? { concepts: tConcepts } : {}),
       });
       return;
     }
   }
 
-  const [tSummary, tScript, tPrompt, ...tTakeaways] = await Promise.all([
+  const [tSummary, tScript, tPrompt, tConcepts, ...tTakeaways] = await Promise.all([
     translateWithMayura({ text: summary, sourceLang, targetLang }),
     translateWithMayura({ text: audioScript || summary, sourceLang, targetLang }),
     translateWithMayura({ text: feynmanPrompt, sourceLang, targetLang }),
+    concepts.length > 0
+      ? translateConceptsList({ concepts, sourceLang, targetLang })
+      : Promise.resolve([]),
     ...takeaways.map((item: string) => translateWithMayura({ text: item, sourceLang, targetLang })),
   ]);
 
@@ -223,7 +247,69 @@ app.post('/api/translate', async (req: Request, res: Response) => {
     audioScript: tScript || tSummary,
     feynmanPrompt: tPrompt || feynmanPrompt,
     takeaways: tTakeaways.map((val, idx) => val || takeaways[idx]),
+    ...(tConcepts.length > 0 ? { concepts: tConcepts } : {}),
   });
+});
+
+// Translate Anchor Concepts only (used to backfill cached chapter translations)
+app.post('/api/concepts/translate', async (req: Request, res: Response) => {
+  const sourceLang = asLanguage(req.body?.sourceLang);
+  const targetLang = asLanguage(req.body?.targetLang);
+  const rawConcepts = Array.isArray(req.body?.concepts) ? req.body.concepts : [];
+  const concepts = rawConcepts
+    .slice(0, 8)
+    .map((c: unknown, idx: number) => {
+      const obj = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+      return {
+        id: asTrimmedString(obj.id, 60) || `c-${idx}`,
+        term: asTrimmedString(obj.term, 100),
+        explanation: asTrimmedString(obj.explanation, 500),
+      };
+    })
+    .filter((c: { term: string; explanation: string }) => c.term.length > 0 && c.explanation.length > 0);
+
+  if (concepts.length === 0) {
+    res.status(400).json({ error: 'Concepts array is required.' });
+    return;
+  }
+  if (!isSarvamConfigured() || sourceLang === targetLang) {
+    res.json({ concepts });
+    return;
+  }
+
+  const translated = await translateConceptsList({ concepts, sourceLang, targetLang });
+  res.json({ concepts: translated });
+});
+
+// Flashcard Q/A translation (Mayura + Sarvam 105B for Hinglish)
+app.post('/api/flashcards/translate', async (req: Request, res: Response) => {
+  const sourceLang = asLanguage(req.body?.sourceLang);
+  const targetLang = asLanguage(req.body?.targetLang);
+  const front = asTrimmedString(req.body?.front, 800);
+  const back = asTrimmedString(req.body?.back, 1200);
+
+  if (!front || !back) {
+    res.status(400).json({ error: 'Both question and answer text are required.' });
+    return;
+  }
+
+  if (sourceLang === targetLang) {
+    res.json({ front, back, engine: 'same-language' });
+    return;
+  }
+
+  if (!isSarvamConfigured()) {
+    res.status(503).json({ error: 'Translation requires a configured Sarvam API key.' });
+    return;
+  }
+
+  const translated = await translateFlashcardPair({ front, back, sourceLang, targetLang });
+  if (!translated) {
+    res.status(502).json({ error: 'Could not translate this card right now. Try again shortly.' });
+    return;
+  }
+
+  res.json(translated);
 });
 
 // Bulbul TTS: synthesize expressive Indian-language chapter audio
@@ -259,16 +345,18 @@ app.post('/api/stt', async (req: Request, res: Response) => {
 
   const buffer = Buffer.from(audioBase64, 'base64');
   const result = await transcribeWithSaaras({ audioBuffer: buffer, mimeType, language });
-  if (result) {
-    res.json({ engine: 'saaras', ...result });
+  if (result.error) {
+    res.status(503).json({
+      error: result.error,
+      needsApiKey: !isSarvamConfigured(),
+    });
     return;
   }
-
-  res.status(503).json({
-    error: isSarvamConfigured()
-      ? 'Saaras speech transcription failed. Please retry or type your recap.'
-      : 'Sarvam API key not set — use live browser dictation or type your recap.',
-    needsApiKey: !isSarvamConfigured(),
+  res.json({
+    engine: 'saaras',
+    transcript: result.transcript,
+    detectedLanguage: result.detectedLanguage,
+    ...(result.empty ? { empty: true } : {}),
   });
 });
 
@@ -357,6 +445,7 @@ app.post('/api/token-factory/hint', async (req: Request, res: Response) => {
   const model = asTrimmedString(req.body?.model, 60) || 'sarvam-105b';
   const chapterTitle = asTrimmedString(req.body?.chapterTitle, 180) || 'Chapter';
   const transcript = asTrimmedString(req.body?.transcript, 3000);
+  const targetLang = asLanguage(req.body?.targetLang);
   const rawConcepts = Array.isArray(req.body?.concepts) ? req.body.concepts : [];
   const concepts: KeyConcept[] = rawConcepts.slice(0, 8).map((c: unknown, i: number) => {
     const obj = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
@@ -370,14 +459,19 @@ app.post('/api/token-factory/hint', async (req: Request, res: Response) => {
     };
   });
 
-  const live = await generateHintWithTokenFactory({ model, chapterTitle, concepts, transcript });
+  const live = await generateHintWithTokenFactory({ model, chapterTitle, concepts, transcript, targetLang });
   if (live) {
     res.json(live);
     return;
   }
 
   const local = buildSocraticHintLocally(chapterTitle, concepts, transcript);
-  res.json({ engine: 'offline-socratic', model, ...local });
+  let hint = local.hint;
+  if (targetLang !== 'en-IN' && targetLang !== 'hinglish') {
+    const translated = await translateWithMayura({ text: hint, sourceLang: 'en-IN', targetLang });
+    if (translated) hint = translated;
+  }
+  res.json({ engine: 'offline-socratic', model, ...local, hint });
 });
 
 // Content Studio (bulbul:v4-flash): generate multi-language narration/dubbing bundle + SRT
@@ -435,10 +529,47 @@ app.post('/api/voice-agents/session', async (req: Request, res: Response) => {
   });
 
   const config = await fetchVoiceAgentConfig({ chapterTitle, language, concepts });
+  let turns = buildVoiceAgentTurns({ chapterTitle, keyConcepts: concepts });
+  if (language !== 'en-IN' && turns.length > 0) {
+    if (language === 'hinglish') {
+      const translatedTerms = await translateConceptsList({
+        concepts: turns.map((t) => ({ id: `turn-${t.step}`, term: t.targetConcept, explanation: t.prompt })),
+        sourceLang: 'en-IN',
+        targetLang: 'hinglish',
+      });
+      const translatedHints = await translateConceptsList({
+        concepts: turns.map((t) => ({ id: `hint-${t.step}`, term: t.targetConcept, explanation: t.hint })),
+        sourceLang: 'en-IN',
+        targetLang: 'hinglish',
+      });
+      turns = turns.map((t, i) => ({
+        ...t,
+        targetConcept: translatedTerms[i]?.term || t.targetConcept,
+        prompt: translatedTerms[i]?.explanation || t.prompt,
+        hint: translatedHints[i]?.explanation || t.hint,
+      }));
+    } else {
+      turns = await Promise.all(
+        turns.map(async (t) => {
+          const [trConcept, trPrompt, trHint] = await Promise.all([
+            translateWithMayura({ text: t.targetConcept, sourceLang: 'en-IN', targetLang: language }),
+            translateWithMayura({ text: t.prompt, sourceLang: 'en-IN', targetLang: language }),
+            translateWithMayura({ text: t.hint, sourceLang: 'en-IN', targetLang: language }),
+          ]);
+          return {
+            ...t,
+            targetConcept: trConcept || t.targetConcept,
+            prompt: trPrompt || t.prompt,
+            hint: trHint || t.hint,
+          };
+        })
+      );
+    }
+  }
   res.json({
     product: 'voice-agents',
     ...config,
-    turns: buildVoiceAgentTurns({ chapterTitle, keyConcepts: concepts }),
+    turns,
   });
 });
 

@@ -4,11 +4,13 @@ import {
   ChevronRight,
   Download,
   Loader2,
+  Mic,
   PhoneCall,
   Sparkles,
+  Square,
   Volume2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { speakWithBrowserTTS, stopBrowserTTS } from '../lib/audioService';
 import {
   buildCoworkStudyPlan,
@@ -62,6 +64,16 @@ export function DojoExtensions({
   const [isLoadingVoice, setIsLoadingVoice] = useState(false);
   const [voiceEngineLabel, setVoiceEngineLabel] = useState('');
 
+  // Spoken/typed reply for the active Voice Tutor turn
+  const [replyText, setReplyText] = useState('');
+  const [isRecordingReply, setIsRecordingReply] = useState(false);
+  const [isTranscribingReply, setIsTranscribingReply] = useState(false);
+  const [replyError, setReplyError] = useState('');
+  const [turnFeedback, setTurnFeedback] = useState<{ hit: boolean; message: string } | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+
   const [isExportingStudio, setIsExportingStudio] = useState(false);
   const [studioStatus, setStudioStatus] = useState('');
   const [isSendingCowork, setIsSendingCowork] = useState(false);
@@ -69,10 +81,43 @@ export function DojoExtensions({
 
   const [tfModel, setTfModel] = useState<TokenFactoryModel>('sarvam-105b');
 
+  const cleanupMic = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    mediaRecorderRef.current = null;
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    setIsRecordingReply(false);
+  };
+
+  useEffect(() => {
+    cleanupMic();
+    setTurns(null);
+    setTurnIndex(0);
+    setShowHint(false);
+    setReplyText('');
+    setReplyError('');
+    setTurnFeedback(null);
+    setVoiceEngineLabel('');
+  }, [chapter.id, selectedLang]);
+
+  useEffect(() => {
+    return () => {
+      cleanupMic();
+    };
+  }, []);
+
   const handleStartVoiceTutor = async () => {
+    cleanupMic();
     setIsLoadingVoice(true);
     setShowHint(false);
     setTurnIndex(0);
+    setReplyText('');
+    setReplyError('');
+    setTurnFeedback(null);
 
     try {
       let nextTurns = buildVoiceAgentTurns(chapter);
@@ -119,6 +164,109 @@ export function DojoExtensions({
     } finally {
       setIsLoadingVoice(false);
     }
+  };
+
+  const transcribeReplyBlob = async (blob: Blob) => {
+    if (blob.size < 200) {
+      setReplyError('Recording was empty — hold/speak clearly and try again.');
+      return;
+    }
+    setIsTranscribingReply(true);
+    setReplyError('');
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const result = typeof reader.result === 'string' ? reader.result : '';
+          resolve(result.includes(',') ? result.split(',')[1] || '' : result);
+        };
+        reader.onerror = () => reject(new Error('Failed to read audio clip'));
+        reader.readAsDataURL(blob);
+      });
+      const res = await fetch('/api/stt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audioBase64: base64,
+          mimeType: blob.type || 'audio/webm',
+          language: selectedLang,
+        }),
+      });
+      const data = (await res.json()) as { transcript?: string; error?: string; empty?: boolean };
+      if (!res.ok) {
+        setReplyError(data.error || 'Saaras could not transcribe your answer.');
+        return;
+      }
+      const text = (data.transcript || '').trim();
+      if (!text) {
+        setReplyError('No speech detected — please speak closer to the mic and try again.');
+        return;
+      }
+      setReplyText((prev) => (prev ? `${prev} ${text}` : text));
+    } catch {
+      setReplyError('Could not reach Saaras STT. You can type your answer instead.');
+    } finally {
+      setIsTranscribingReply(false);
+    }
+  };
+
+  const handleToggleReplyMic = async () => {
+    if (isRecordingReply) {
+      cleanupMic();
+      return;
+    }
+    setReplyError('');
+    stopBrowserTTS();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+      const recorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        audioChunksRef.current = [];
+        if (mediaStreamRef.current) {
+          mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+          mediaStreamRef.current = null;
+        }
+        setIsRecordingReply(false);
+        void transcribeReplyBlob(blob);
+      };
+      recorder.start();
+      setIsRecordingReply(true);
+    } catch {
+      setReplyError('Microphone access was blocked. Allow mic permission or type your answer below.');
+    }
+  };
+
+  const handleCheckTurnAnswer = () => {
+    if (!turns) return;
+    const current = turns[turnIndex];
+    const cleanReply = replyText.trim().toLowerCase();
+    if (!cleanReply) {
+      setReplyError('Speak or type a short answer first.');
+      return;
+    }
+    setReplyError('');
+    const sourceConcept = chapter.keyConcepts[turnIndex] || chapter.keyConcepts[0];
+    const checks = [
+      current.targetConcept,
+      sourceConcept?.term || '',
+      ...(sourceConcept?.keywords || []),
+    ]
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => s.length >= 2);
+    const matched = checks.some((kw) => cleanReply.includes(kw)) || cleanReply.split(/\s+/).length >= 6;
+    setTurnFeedback(
+      matched
+        ? { hit: true, message: `Nice recall! You addressed "${current.targetConcept}".` }
+        : { hit: false, message: `Good start — try mentioning "${current.targetConcept}" or tap Reveal hint.` }
+    );
   };
 
   const handleExportContentStudio = async () => {
@@ -247,7 +395,7 @@ export function DojoExtensions({
         </div>
 
         {activeTurn && (
-          <div className="mt-4 border border-ink bg-bone p-4">
+          <div className="mt-4 border border-ink bg-bone p-4 space-y-3">
             <div className="flex items-center justify-between font-mono text-[11px] font-semibold uppercase text-ink-muted">
               <span>
                 Turn {activeTurn.step}/{turns!.length} · {activeTurn.targetConcept}
@@ -265,18 +413,80 @@ export function DojoExtensions({
                 className="inline-flex items-center gap-1 text-cobalt hover:underline cursor-pointer"
               >
                 <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Speak</span>
+                <span>Replay Q</span>
               </button>
             </div>
-            <p className="mt-2 text-sm font-medium leading-relaxed text-ink">
+
+            <p className="text-sm font-medium leading-relaxed text-ink">
               {activeTurn.prompt}
             </p>
+
+            {/* Answer by voice or typing */}
+            <div className="space-y-2 border-t border-ink/20 pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isTranscribingReply}
+                  onClick={() => void handleToggleReplyMic()}
+                  className={
+                    isRecordingReply
+                      ? 'poster-btn-vermilion inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] uppercase cursor-pointer'
+                      : 'poster-btn-ink inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] uppercase cursor-pointer'
+                  }
+                >
+                  {isTranscribingReply ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : isRecordingReply ? (
+                    <Square className="h-3 w-3" aria-hidden="true" />
+                  ) : (
+                    <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {isTranscribingReply
+                      ? 'Transcribing…'
+                      : isRecordingReply
+                        ? 'Stop & send'
+                        : 'Speak answer'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCheckTurnAnswer}
+                  className="poster-btn-ghost px-3 py-1.5 font-mono text-[11px] uppercase cursor-pointer"
+                >
+                  Check reply
+                </button>
+              </div>
+              <textarea
+                rows={2}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder="Speak with the mic button above or type your answer here…"
+                className="w-full border border-ink bg-surface px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-1 focus:ring-vermilion"
+              />
+              {replyError && (
+                <p className="font-mono text-[11px] font-semibold text-vermilion">{replyError}</p>
+              )}
+              {turnFeedback && (
+                <p
+                  className={`border px-3 py-2 text-xs font-medium ${
+                    turnFeedback.hit
+                      ? 'border-sage bg-surface text-sage'
+                      : 'border-ink bg-poster text-ink'
+                  }`}
+                >
+                  {turnFeedback.message}
+                </p>
+              )}
+            </div>
+
             {showHint && (
-              <p className="mt-2 border border-ink bg-poster px-3 py-2 text-xs text-ink">
+              <p className="border border-ink bg-poster px-3 py-2 text-xs text-ink">
                 {activeTurn.hint}
               </p>
             )}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
               <button
                 type="button"
                 onClick={() => setShowHint((v) => !v)}
@@ -287,8 +497,12 @@ export function DojoExtensions({
               <button
                 type="button"
                 onClick={() => {
+                  cleanupMic();
                   stopBrowserTTS();
                   setShowHint(false);
+                  setReplyText('');
+                  setReplyError('');
+                  setTurnFeedback(null);
                   const nextIdx = (turnIndex + 1) % turns!.length;
                   setTurnIndex(nextIdx);
                   speakWithBrowserTTS({

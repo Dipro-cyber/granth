@@ -276,6 +276,248 @@ export async function translateBundleWithSarvam105B(params: {
 }
 
 /**
+ * Translates Anchor Concept terms and explanations into the target language so
+ * Dojo cards and Live Concept Detector chips localize alongside the chapter brief.
+ */
+export async function translateConceptsList(params: {
+  concepts: Array<{ id: string; term: string; explanation: string }>;
+  sourceLang: LanguageCode;
+  targetLang: LanguageCode;
+}): Promise<Array<{ id: string; term: string; explanation: string }>> {
+  if (!isSarvamConfigured() || params.concepts.length === 0) return params.concepts;
+  if (params.sourceLang === params.targetLang) return params.concepts;
+
+  // Use Mayura in parallel for direct native-script translation
+  if (params.sourceLang !== 'hinglish' && params.targetLang !== 'hinglish') {
+    const results = await Promise.all(
+      params.concepts.map(async (c) => {
+        const [tTerm, tExp] = await Promise.all([
+          translateWithMayura({ text: c.term, sourceLang: params.sourceLang, targetLang: params.targetLang }),
+          translateWithMayura({ text: c.explanation, sourceLang: params.sourceLang, targetLang: params.targetLang }),
+        ]);
+        return {
+          id: c.id,
+          term: tTerm || c.term,
+          explanation: tExp || c.explanation,
+        };
+      })
+    );
+    return results;
+  }
+
+  // Use a single Sarvam 105B JSON call for Hinglish directions so terms stay concise (1-4 words)
+  // rather than expanding into full flashcard sentences.
+  try {
+    const targetLabel =
+      params.targetLang === 'hinglish'
+        ? 'natural conversational Hinglish in Roman script (mixing Hindi and English)'
+        : 'natural, clear English (no Hindi words)';
+    const res = await fetch(`${getBaseUrl()}/v1/chat/completions`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        model: 'sarvam-105b',
+        temperature: 0.2,
+        max_tokens: 4096,
+        reasoning_effort: 'low',
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content:
+              `You translate study-card concepts from ${params.sourceLang} into ${targetLabel}. ` +
+              `Every "term" MUST be a short 1 to 4 word label (never a sentence or definition). ` +
+              `Every "explanation" MUST be rewritten in ${targetLabel} (do NOT copy the input English text verbatim). ` +
+              `Return ONLY a JSON object: {"concepts":[{"id":"...","term":"...","explanation":"..."}]} preserving exact IDs and order.`,
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              concepts: [
+                params.targetLang === 'hinglish'
+                  ? {
+                      id: 'ex1',
+                      term: 'Compound Effect',
+                      explanation: 'Small daily improvements add up to massive results over time.',
+                    }
+                  : {
+                      id: 'ex1',
+                      term: 'Chhote Badlav ka Asar',
+                      explanation: 'Roz ke chhote-chhote improvements samay ke saath bahut bade results ban jaate hain.',
+                    },
+              ],
+            }),
+          },
+          {
+            role: 'assistant',
+            content: JSON.stringify({
+              concepts: [
+                params.targetLang === 'hinglish'
+                  ? {
+                      id: 'ex1',
+                      term: 'Chhote Badlav ka Asar',
+                      explanation: 'Roz ke chhote-chhote improvements samay ke saath bahut bade results ban jaate hain.',
+                    }
+                  : {
+                      id: 'ex1',
+                      term: 'Compound Effect',
+                      explanation: 'Small daily improvements add up to massive results over time.',
+                    },
+              ],
+            }),
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              concepts: params.concepts.map(({ id, term, explanation }) => ({ id, term, explanation })),
+            }),
+          },
+        ],
+      }),
+    });
+    if (!res.ok) return params.concepts;
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const raw = data.choices?.[0]?.message?.content?.trim();
+    if (!raw) return params.concepts;
+    const parsed = JSON.parse(raw) as {
+      concepts?: Array<{ id?: unknown; term?: unknown; explanation?: unknown }>;
+    };
+    if (!Array.isArray(parsed.concepts)) return params.concepts;
+    return params.concepts.map((orig) => {
+      const hit = parsed.concepts?.find((item) => String(item.id || '') === orig.id);
+      const nextTerm = typeof hit?.term === 'string' ? hit.term.trim() : '';
+      const nextExp = typeof hit?.explanation === 'string' ? hit.explanation.trim() : '';
+      // Guard against bloated sentence-length concept labels
+      const useTerm = nextTerm && nextTerm.split(/\s+/).length <= Math.max(6, orig.term.split(/\s+/).length + 3)
+        ? nextTerm
+        : orig.term;
+      return {
+        id: orig.id,
+        term: useTerm,
+        explanation: nextExp || orig.explanation,
+      };
+    });
+  } catch {
+    return params.concepts;
+  }
+}
+
+/**
+ * Translates a single flashcard {front, back} pair into any supported language.
+ * Uses Sarvam 105B for Hinglish conversion (clean Roman Hindi+English) and Mayura
+ * Translate for native Indic scripts with a Sarvam 105B fallback.
+ */
+export async function translateFlashcardPair(params: {
+  front: string;
+  back: string;
+  sourceLang: LanguageCode;
+  targetLang: LanguageCode;
+}): Promise<{ front: string; back: string; engine: 'mayura-translate' | 'sarvam-105b' } | null> {
+  if (!isSarvamConfigured()) return null;
+  if (params.sourceLang === params.targetLang) {
+    return { front: params.front, back: params.back, engine: 'mayura-translate' };
+  }
+
+  // Try Mayura first when translating to/from native scripts (non-hinglish source)
+  if (params.sourceLang !== 'hinglish' && params.targetLang !== 'hinglish') {
+    const [tFront, tBack] = await Promise.all([
+      translateWithMayura({ text: params.front, sourceLang: params.sourceLang, targetLang: params.targetLang }),
+      translateWithMayura({ text: params.back, sourceLang: params.sourceLang, targetLang: params.targetLang }),
+    ]);
+    if (tFront && tBack) {
+      return { front: tFront, back: tBack, engine: 'mayura-translate' };
+    }
+  }
+
+  // Use Sarvam 105B for Hinglish (both directions) or as fallback when Mayura fails.
+  // Translating front and back independently in plain text prevents JSON merge/leak bugs.
+  const SCRIPT_TARGETS: Record<LanguageCode, string> = {
+    'en-IN': 'natural, clear English (no Hindi words)',
+    hinglish:
+      'natural conversational Hinglish in Roman script (mixing Hindi grammar/words with key English terms)',
+    'hi-IN': 'Hindi written in Devanagari script',
+    'ta-IN': 'Tamil written in Tamil script',
+    'te-IN': 'Telugu written in Telugu script',
+    'kn-IN': 'Kannada written in Kannada script',
+    'bn-IN': 'Bengali written in Bengali script',
+    'mr-IN': 'Marathi written in Devanagari script',
+    'gu-IN': 'Gujarati written in Gujarati script',
+    'ml-IN': 'Malayalam written in Malayalam script',
+    'pa-IN': 'Punjabi written in Gurmukhi script',
+    'or-IN': 'Odia written in Odia script',
+  };
+  const targetLabel = SCRIPT_TARGETS[params.targetLang] ?? 'natural, clear English';
+
+  const stripArtifacts = (text: string) =>
+    text
+      .replace(/^```[\s\S]*?```$/g, (m) => m.replace(/```/g, ''))
+      .replace(/^["'`]+|["'`]+$/g, '')
+      .replace(/^(?:QUESTION|ANSWER|FRONT|BACK|Q|A|TRANSLATION)\s*:\s*/i, '')
+      .trim();
+
+  const normalizeCompare = (text: string) =>
+    text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+  const translateOneLine = async (text: string, attempt = 0): Promise<string | null> => {
+    const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+      {
+        role: 'system',
+        content: `Translate the user's single flashcard sentence into ${targetLabel}. Keep numbers, formulas, and core terms intact. Output ONLY the translated sentence—no quotes, no labels, no explanations.`,
+      },
+    ];
+
+    if (params.targetLang === 'hinglish') {
+      messages.push(
+        { role: 'user', content: 'Why do tiny daily habits beat massive one-time efforts?' },
+        { role: 'assistant', content: 'Chhoti roz ki habits bade one-time efforts se better kyun hoti hain?' },
+        { role: 'user', content: 'You end up nearly 37 times better through compounding.' },
+        { role: 'assistant', content: 'Compounding ki wajah se aap lagbhag 37 guna better ho jaate hain.' }
+      );
+    }
+
+    messages.push({ role: 'user', content: text });
+
+    try {
+      const res = await fetch(`${getBaseUrl()}/v1/chat/completions`, {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          model: 'sarvam-105b',
+          temperature: attempt === 0 ? 0.25 : 0.45,
+          max_tokens: 4096,
+          reasoning_effort: 'low',
+          messages,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const raw = data.choices?.[0]?.message?.content?.trim();
+      if (!raw) return null;
+      const cleaned = stripArtifacts(raw);
+      if (!cleaned) return null;
+      if (normalizeCompare(cleaned) === normalizeCompare(text)) {
+        return attempt === 0 ? translateOneLine(text, 1) : null;
+      }
+      return cleaned;
+    } catch {
+      return null;
+    }
+  };
+
+  const [nextFront, nextBack] = await Promise.all([
+    translateOneLine(params.front),
+    translateOneLine(params.back),
+  ]);
+
+  if (!nextFront || !nextBack) return null;
+  return { front: nextFront, back: nextBack, engine: 'sarvam-105b' };
+}
+
+/**
  * Bulbul TTS (bulbul:v3 at /text-to-speech) — Natural Indian-language speech synthesis.
  */
 function splitTextForBulbul(text: string, maxChars = 460): string[] {
@@ -403,13 +645,27 @@ export async function transcribeWithSaaras(params: {
   audioBuffer: Buffer;
   mimeType: string;
   language: LanguageCode;
-}): Promise<{ transcript: string; detectedLanguage?: string } | null> {
-  if (!isSarvamConfigured()) return null;
+}): Promise<{
+  transcript: string;
+  detectedLanguage?: string;
+  empty?: boolean;
+  error?: string;
+}> {
+  if (!isSarvamConfigured()) {
+    return { transcript: '', error: 'Sarvam API key not set — use live browser dictation or type your recap.' };
+  }
 
   try {
-    const ext = params.mimeType.includes('wav') ? 'wav' : params.mimeType.includes('mp4') ? 'm4a' : 'webm';
+    const baseMime = (params.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const ext = baseMime.includes('wav')
+      ? 'wav'
+      : baseMime.includes('mp4') || baseMime.includes('m4a')
+      ? 'm4a'
+      : baseMime.includes('ogg')
+      ? 'ogg'
+      : 'webm';
     const form = new FormData();
-    const blob = new Blob([new Uint8Array(params.audioBuffer)], { type: params.mimeType || 'audio/webm' });
+    const blob = new Blob([new Uint8Array(params.audioBuffer)], { type: baseMime || 'audio/webm' });
     form.append('file', blob, `recap.${ext}`);
     form.append('model', 'saaras:v3');
     form.append('language_code', params.language === 'hinglish' ? 'unknown' : toSarvamLangCode(params.language));
@@ -419,12 +675,25 @@ export async function transcribeWithSaaras(params: {
       headers: getAuthHeaders(),
       body: form,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      let message = 'Saaras speech transcription failed. Please retry or type your recap.';
+      try {
+        const errBody = (await res.json()) as { error?: { message?: string }; detail?: string; message?: string };
+        const detail = errBody.error?.message || errBody.detail || errBody.message;
+        if (detail) message = detail;
+      } catch {
+        // keep default message
+      }
+      return { transcript: '', error: message };
+    }
     const data = (await res.json()) as { transcript?: string; language_code?: string };
-    if (!data.transcript) return null;
-    return { transcript: String(data.transcript), detectedLanguage: data.language_code };
+    const text = String(data.transcript ?? '').trim();
+    if (!text) {
+      return { transcript: '', detectedLanguage: data.language_code, empty: true };
+    }
+    return { transcript: text, detectedLanguage: data.language_code };
   } catch {
-    return null;
+    return { transcript: '', error: 'Network error reaching Saaras STT. Please retry or type your recap.' };
   }
 }
 
@@ -674,8 +943,26 @@ export async function generateHintWithTokenFactory(params: {
   chapterTitle: string;
   concepts: KeyConcept[];
   transcript: string;
+  targetLang?: LanguageCode;
 }): Promise<{ hint: string; focusConcept: string; model: string; engine: 'token-factory' } | null> {
   if (!isSarvamConfigured()) return null;
+
+  const lang = params.targetLang || 'en-IN';
+  const LANG_NAMES: Record<LanguageCode, string> = {
+    'en-IN': 'clear English',
+    hinglish: 'natural conversational Hinglish in Roman script (mixing Hindi and English)',
+    'hi-IN': 'Hindi written in Devanagari script',
+    'ta-IN': 'Tamil written in Tamil script',
+    'te-IN': 'Telugu written in Telugu script',
+    'kn-IN': 'Kannada written in Kannada script',
+    'bn-IN': 'Bengali written in Bengali script',
+    'mr-IN': 'Marathi written in Devanagari script',
+    'gu-IN': 'Gujarati written in Gujarati script',
+    'ml-IN': 'Malayalam written in Malayalam script',
+    'pa-IN': 'Punjabi written in Gurmukhi script',
+    'or-IN': 'Odia written in Odia script',
+  };
+  const langLabel = LANG_NAMES[lang] ?? 'clear English';
 
   const allowedModels = new Set(['sarvam-105b', 'deepseek', 'gemma-3-27b-it']);
   const safeModel = allowedModels.has(params.model) ? params.model : 'sarvam-105b';
@@ -688,13 +975,13 @@ export async function generateHintWithTokenFactory(params: {
       body: JSON.stringify({
         model: safeModel,
         temperature: 0.4,
-        max_tokens: 1200,
+        max_tokens: 1600,
         reasoning_effort: 'low',
         messages: [
           {
             role: 'system',
             content:
-              'You are a warm Socratic reading tutor inside Granth. Return ONE short hint sentence guiding the learner to recall a missing concept without giving away the entire answer.',
+              `You are a warm Socratic reading tutor inside Granth. Return ONE short hint sentence strictly in ${langLabel} guiding the learner to recall a missing concept without giving away the entire answer. Do not reply in English unless the requested language is English.`,
           },
           {
             role: 'user',
@@ -707,8 +994,12 @@ export async function generateHintWithTokenFactory(params: {
     const data = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const hint = data.choices?.[0]?.message?.content?.trim();
+    let hint = data.choices?.[0]?.message?.content?.trim();
     if (!hint) return null;
+    if (lang !== 'en-IN' && lang !== 'hinglish' && /^[A-Za-z0-9\s.,?!'"\-:;()]+$/.test(hint)) {
+      const translated = await translateWithMayura({ text: hint, sourceLang: 'en-IN', targetLang: lang });
+      if (translated) hint = translated;
+    }
     return {
       hint,
       focusConcept: params.concepts[0]?.term ?? params.chapterTitle,

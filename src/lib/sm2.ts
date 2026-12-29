@@ -57,7 +57,7 @@ export function reviewCard(
   if (rating === 2) {
     easeFactor = Math.max(1.3, Number((easeFactor - 0.14).toFixed(2)));
     if (repetitions === 0) {
-      intervalDays = 1;
+      intervalDays = 0.5;
     } else {
       intervalDays = Math.max(1, Math.round(intervalDays * 1.2));
     }
@@ -96,6 +96,10 @@ export function reviewCard(
 
 export function formatIntervalLabel(days: number, isAgain = false): string {
   if (isAgain || days === 0) return '10 min';
+  if (days < 1) {
+    const hours = Math.max(1, Math.round(days * 24));
+    return `${hours} ${hours === 1 ? 'hr' : 'hrs'}`;
+  }
   if (days === 1) return '1 day';
   if (days < 30) return `${days} days`;
   const months = Math.round(days / 30);

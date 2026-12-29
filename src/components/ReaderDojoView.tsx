@@ -136,6 +136,12 @@ export function ReaderDojoView({
   const [isLoadingHint, setIsLoadingHint] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const activeStreamRef = useRef<MediaStream | null>(null);
+  const segmentTimerRef = useRef<number | null>(null);
+  const recordingActiveRef = useRef<boolean>(false);
+  const segmentSeqRef = useRef<number>(0);
+  const segmentTextsRef = useRef<string[]>([]);
+  const inFlightSttRef = useRef<number>(0);
   const chunksRef = useRef<Blob[]>([]);
   const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -158,12 +164,24 @@ export function ReaderDojoView({
     [sentences]
   );
 
+  const displayedConcepts = useMemo(() => {
+    const localized = activeTranslation?.concepts;
+    return chapter.keyConcepts.map((c) => {
+      const tr = localized?.find((item) => item.id === c.id);
+      return {
+        ...c,
+        displayTerm: tr?.term || c.term,
+        displayExplanation: tr?.explanation || c.explanation,
+      };
+    });
+  }, [chapter.keyConcepts, activeTranslation?.concepts]);
+
   const liveCoveredTerms = useMemo(() => {
     const clean = normalizeMatch(transcript);
     const hitSet = new Set<string>();
     if (!clean) return hitSet;
-    for (const concept of chapter.keyConcepts) {
-      const termsToCheck = [concept.term, ...concept.keywords]
+    for (const concept of displayedConcepts) {
+      const termsToCheck = [concept.term, concept.displayTerm, ...concept.keywords]
         .map((t) => normalizeMatch(t))
         .filter(Boolean);
       const hit = termsToCheck.some((kw) =>
@@ -172,7 +190,7 @@ export function ReaderDojoView({
       if (hit) hitSet.add(concept.term);
     }
     return hitSet;
-  }, [transcript, chapter.keyConcepts]);
+  }, [transcript, displayedConcepts]);
 
   const liveCoveragePct = Math.round(
     (liveCoveredTerms.size / Math.max(1, chapter.keyConcepts.length)) * 100
@@ -182,11 +200,59 @@ export function ReaderDojoView({
     setLatestResult(attempts[0]?.result ?? null);
   }, [chapter.id, attempts]);
 
+  const backfilledConceptsRef = useRef<Set<string>>(new Set());
+
+  // Automatically backfill translated Anchor Concepts for previously saved translations
+  useEffect(() => {
+    if (!isOnline) return;
+    const saved = chapter.translations[selectedLang];
+    if (!saved || selectedLang === 'en-IN') return;
+    if (saved.concepts && saved.concepts.length > 0) return;
+    if (chapter.keyConcepts.length === 0) return;
+
+    const key = `${chapter.id}:${selectedLang}`;
+    if (backfilledConceptsRef.current.has(key)) return;
+    backfilledConceptsRef.current.add(key);
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/concepts/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceLang: 'en-IN',
+            targetLang: selectedLang,
+            concepts: chapter.keyConcepts.map(({ id, term, explanation }) => ({ id, term, explanation })),
+          }),
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { concepts?: ChapterTranslation['concepts'] };
+        if (!data.concepts || data.concepts.length === 0 || cancelled) return;
+        onSaveTranslation(chapter.id, selectedLang, {
+          ...saved,
+          concepts: data.concepts,
+        });
+      } catch {
+        // leave original concepts visible offline
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [chapter.id, chapter.keyConcepts, chapter.translations, selectedLang, isOnline, onSaveTranslation]);
+
   useEffect(() => {
     stopAllAudio(true);
     setSelectedLang(pickInitialLanguage(chapter));
     setAudioEngineLabel('');
+    setSocraticHint('');
   }, [chapter.id]);
+
+  useEffect(() => {
+    setSocraticHint('');
+  }, [selectedLang]);
 
   useEffect(() => {
     return () => {
@@ -235,14 +301,25 @@ export function ReaderDojoView({
   };
 
   const stopRecordingCleanup = () => {
+    recordingActiveRef.current = false;
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    if (segmentTimerRef.current !== null) {
+      window.clearInterval(segmentTimerRef.current);
+      segmentTimerRef.current = null;
+    }
     try {
-      mediaRecorderRef.current?.stop();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
     } catch {
       // ignore
+    }
+    if (activeStreamRef.current) {
+      activeStreamRef.current.getTracks().forEach((t) => t.stop());
+      activeStreamRef.current = null;
     }
     try {
       speechRecRef.current?.stop();
@@ -314,6 +391,7 @@ export function ReaderDojoView({
           audioScript: base.audioScript,
           feynmanPrompt: base.feynmanPrompt,
           takeaways: base.takeaways,
+          concepts: chapter.keyConcepts.map(({ id, term, explanation }) => ({ id, term, explanation })),
         }),
       });
       if (res.ok) {
@@ -324,6 +402,7 @@ export function ReaderDojoView({
           audioScript?: string;
           feynmanPrompt?: string;
           takeaways?: string[];
+          concepts?: ChapterTranslation['concepts'];
         };
         if (!data.fallback && data.summary) {
           onSaveTranslation(chapter.id, lang, {
@@ -331,6 +410,7 @@ export function ReaderDojoView({
             audioScript: data.audioScript || data.summary,
             feynmanPrompt: data.feynmanPrompt || base.feynmanPrompt,
             takeaways: data.takeaways || base.takeaways,
+            ...(data.concepts && data.concepts.length > 0 ? { concepts: data.concepts } : {}),
             engine: data.engine || 'mayura-translate',
             updatedAt: Date.now(),
           });
@@ -557,49 +637,114 @@ export function ReaderDojoView({
     if (isOnline && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        chunksRef.current = [];
-        const recorder = new MediaRecorder(stream);
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) chunksRef.current.push(ev.data);
-        };
-        recorder.onstop = async () => {
-          stream.getTracks().forEach((t) => t.stop());
-          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-          if (blob.size < 500) return;
+        activeStreamRef.current = stream;
+        recordingActiveRef.current = true;
+        segmentSeqRef.current = 0;
+        segmentTextsRef.current = [];
+        inFlightSttRef.current = 0;
+        const baseTranscript = transcript.trim();
 
-          setIsTranscribing(true);
-          try {
-            const buf = await blob.arrayBuffer();
-            const bytes = new Uint8Array(buf);
-            let binary = '';
-            for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-            const res = await fetch('/api/stt', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                audioBase64: btoa(binary),
-                mimeType: blob.type || 'audio/webm',
-                language: selectedLang,
-              }),
-            });
-            if (res.ok) {
-              const data = (await res.json()) as { transcript?: string };
-              if (data.transcript) {
-                setTranscript(data.transcript);
+        const blobToBase64 = (blob: Blob): Promise<string> =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+              const commaIdx = dataUrl.indexOf(',');
+              resolve(commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '');
+            };
+            reader.onerror = () => reject(new Error('Failed to encode audio clip.'));
+            reader.readAsDataURL(blob);
+          });
+
+        const startSegment = () => {
+          if (!recordingActiveRef.current || !activeStreamRef.current) return;
+          const segIndex = segmentSeqRef.current;
+          segmentSeqRef.current += 1;
+          const segChunks: Blob[] = [];
+          const recorder = new MediaRecorder(activeStreamRef.current);
+          recorder.ondataavailable = (ev) => {
+            if (ev.data.size > 0) segChunks.push(ev.data);
+          };
+          recorder.onstop = async () => {
+            const blob = new Blob(segChunks, { type: recorder.mimeType || 'audio/webm' });
+            if (blob.size < 400) {
+              if (!recordingActiveRef.current && inFlightSttRef.current === 0 && !segmentTextsRef.current.some(Boolean)) {
+                setDojoError('Recording was too short or silent — please speak closer to your mic and try again.');
+              }
+              return;
+            }
+
+            inFlightSttRef.current += 1;
+            setIsTranscribing(true);
+            try {
+              const audioBase64 = await blobToBase64(blob);
+              const res = await fetch('/api/stt', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  audioBase64,
+                  mimeType: blob.type || 'audio/webm',
+                  language: selectedLang,
+                }),
+              });
+              const data = (await res.json().catch(() => ({}))) as {
+                transcript?: string;
+                empty?: boolean;
+                error?: string;
+              };
+              if (!res.ok) {
+                setDojoError(data.error || 'Could not transcribe audio with Saaras — please retry or type below.');
+                return;
+              }
+              if (data.transcript && data.transcript.trim()) {
+                segmentTextsRef.current[segIndex] = data.transcript.trim();
+                const merged = [baseTranscript, ...segmentTextsRef.current]
+                  .filter((part): part is string => Boolean(part && part.trim()))
+                  .join(' ');
+                setTranscript(merged);
                 setTranscriptEngine('saaras');
+                setDojoError('');
+              } else if (
+                data.empty &&
+                !recordingActiveRef.current &&
+                !segmentTextsRef.current.some(Boolean)
+              ) {
+                setDojoError('No speech detected — check your microphone input and try again.');
+              }
+            } catch {
+              setDojoError('Network error while transcribing with Saaras — please retry or type below.');
+            } finally {
+              inFlightSttRef.current = Math.max(0, inFlightSttRef.current - 1);
+              if (inFlightSttRef.current === 0) {
+                setIsTranscribing(false);
               }
             }
-          } catch {
-            // Keep any live dictation
-          } finally {
-            setIsTranscribing(false);
-          }
+          };
+
+          recorder.start();
+          mediaRecorderRef.current = recorder;
         };
-        recorder.start();
-        mediaRecorderRef.current = recorder;
+
+        startSegment();
+        // Rotate into a fresh standalone audio clip every 20s so every request stays
+        // safely below Sarvam Saaras REST's 30-second maximum audio duration limit.
+        segmentTimerRef.current = window.setInterval(() => {
+          if (!recordingActiveRef.current) return;
+          const prev = mediaRecorderRef.current;
+          if (prev && prev.state !== 'inactive') {
+            try {
+              prev.stop();
+            } catch {
+              // ignore
+            }
+          }
+          startSegment();
+        }, 20_000);
+
         setIsRecording(true);
         return;
       } catch {
+        stopRecordingCleanup();
         // Fall through to SpeechRecognition
       }
     }
@@ -742,6 +887,7 @@ export function ReaderDojoView({
               model: 'sarvam-105b',
               chapterTitle: chapter.chapterTitle,
               transcript,
+              targetLang: selectedLang,
               concepts: chapter.keyConcepts,
             }),
           });
@@ -1026,7 +1172,7 @@ export function ReaderDojoView({
               </span>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-0 border-l border-t border-ink sm:grid-cols-2">
-              {chapter.keyConcepts.map((c) => {
+              {displayedConcepts.map((c) => {
                 const liveHit = liveCoveredTerms.has(c.term);
                 const scoredHit = latestResult?.coveredConcepts.includes(c.term);
                 const highlighted = liveHit || scoredHit;
@@ -1038,7 +1184,7 @@ export function ReaderDojoView({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-mono text-xs font-bold uppercase text-ink">{c.term}</h3>
+                      <h3 className="font-mono text-xs font-bold uppercase text-ink">{c.displayTerm}</h3>
                       {highlighted && (
                         <CheckCircle2
                           className="h-4 w-4 text-sage shrink-0"
@@ -1047,7 +1193,7 @@ export function ReaderDojoView({
                       )}
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
-                      {c.explanation}
+                      {c.displayExplanation}
                     </p>
                   </div>
                 );
@@ -1087,7 +1233,7 @@ export function ReaderDojoView({
                 <span className="tabular-nums text-ink">{liveCoveragePct}%</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {chapter.keyConcepts.map((c) => {
+                {displayedConcepts.map((c) => {
                   const hit = liveCoveredTerms.has(c.term);
                   return (
                     <span
@@ -1097,7 +1243,7 @@ export function ReaderDojoView({
                       }`}
                     >
                       {hit && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
-                      <span>{c.term}</span>
+                      <span>{c.displayTerm}</span>
                     </span>
                   );
                 })}

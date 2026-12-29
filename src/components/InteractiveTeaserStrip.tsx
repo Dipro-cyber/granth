@@ -96,7 +96,7 @@ export function InteractiveTeaserStrip({
 }: InteractiveTeaserStripProps) {
   const [step, setStep] = useState<TeaserStep>(1);
   const [cleaned, setCleaned] = useState(false);
-  const [lang, setLang] = useState<'en-IN' | 'hinglish' | 'hi-IN'>('hi-IN');
+  const [lang, setLang] = useState<'en-IN' | 'hinglish' | 'hi-IN'>('en-IN');
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [recapText, setRecapText] = useState<string>(QUICK_RECAPS[1].text);
 
@@ -256,7 +256,7 @@ export function InteractiveTeaserStrip({
                   Switch language and hear the same chapter explained aloud — offline fallback included.
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(['hi-IN', 'hinglish', 'en-IN'] as const).map((code) => (
+                  {(['en-IN', 'hinglish', 'hi-IN'] as const).map((code) => (
                     <button
                       key={code}
                       type="button"

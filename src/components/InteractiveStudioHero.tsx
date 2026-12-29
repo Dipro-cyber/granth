@@ -1,17 +1,12 @@
 import {
   ArrowRight,
   BookOpen,
-  Headphones,
   Network,
-  Pause,
-  Play,
   RotateCw,
   Sparkles,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { speakWithBrowserTTS, stopBrowserTTS } from '../lib/audioService';
-import type { Chapter, Flashcard, LanguageCode } from '../types';
-import { SUPPORTED_LANGUAGES } from '../types';
+import { useEffect, useMemo, useState } from 'react';
+import type { Chapter, Flashcard } from '../types';
 import {
   InteractiveConceptGraph,
   type ConceptStatus,
@@ -21,7 +16,7 @@ import { KineticPixelGlyphs } from './KineticPixelGlyphs';
 import { KineticMarquee, KineticReveal, PixelScrambleText } from './KineticPrimitives';
 import { LiveRecallRing } from './LiveRecallRing';
 
-type SandboxTab = 'concepts' | 'audio' | 'quiz';
+type SandboxTab = 'concepts' | 'quiz';
 
 interface InteractiveStudioHeroProps {
   chapters: Chapter[];
@@ -46,34 +41,12 @@ export function InteractiveStudioHero({
 }: InteractiveStudioHeroProps) {
   const [activeId, setActiveId] = useState<string>(chapters[0]?.id ?? '');
   const [tab, setTab] = useState<SandboxTab>('concepts');
-  const [audioLang, setAudioLang] = useState<LanguageCode>('hinglish');
   const [conceptStatuses, setConceptStatuses] = useState<Record<string, ConceptStatus>>({});
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [activeSentenceIdx, setActiveSentenceIdx] = useState(0);
   const [quizFlipped, setQuizFlipped] = useState(false);
   const [quizIndex, setQuizIndex] = useState(0);
   const [scrollOffset, setScrollOffset] = useState(0);
-  const intervalRef = useRef<number | null>(null);
 
   const activeChapter = chapters.find((c) => c.id === activeId) ?? chapters[0];
-
-  const availableLangs: LanguageCode[] = useMemo(() => {
-    if (!activeChapter) return ['en-IN'];
-    return Object.keys(activeChapter.translations) as LanguageCode[];
-  }, [activeChapter]);
-
-  const resolvedLang: LanguageCode = activeChapter?.translations[audioLang]
-    ? audioLang
-    : availableLangs[0] ?? 'en-IN';
-
-  const activeTranslation = activeChapter?.translations[resolvedLang];
-  const sentences = useMemo(() => {
-    const raw = activeTranslation?.audioScript ?? '';
-    return raw
-      .split(/(?<=[.!?।])\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-  }, [activeTranslation?.audioScript]);
 
   const chapterCards = useMemo(
     () => flashcards.filter((f) => f.chapterId === activeChapter?.id),
@@ -94,66 +67,10 @@ export function InteractiveStudioHero({
     return () => window.removeEventListener('scroll', onScroll);
   }, [motionEnabled]);
 
-  useEffect(() => {
-    return () => {
-      stopBrowserTTS();
-      if (intervalRef.current !== null) window.clearInterval(intervalRef.current);
-    };
-  }, []);
-
-  const stopKaraoke = () => {
-    stopBrowserTTS();
-    if (intervalRef.current !== null) {
-      window.clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    setIsPlaying(false);
-  };
-
   const handleSwitchChapter = (id: string) => {
-    stopKaraoke();
     setActiveId(id);
-    setActiveSentenceIdx(0);
     setQuizFlipped(false);
     setQuizIndex(0);
-  };
-
-  const handleToggleAudioPreview = () => {
-    if (isPlaying) {
-      stopKaraoke();
-      return;
-    }
-    if (!activeTranslation) return;
-
-    setIsPlaying(true);
-    setActiveSentenceIdx(0);
-    speakWithBrowserTTS({
-      text: activeTranslation.audioScript,
-      language: resolvedLang,
-      rate: 1.0,
-      onEnd: () => {
-        if (intervalRef.current !== null) {
-          window.clearInterval(intervalRef.current);
-          intervalRef.current = null;
-        }
-        setIsPlaying(false);
-      },
-    });
-
-    if (sentences.length > 1) {
-      intervalRef.current = window.setInterval(() => {
-        setActiveSentenceIdx((prev) => {
-          if (prev >= sentences.length - 1) {
-            if (intervalRef.current !== null) {
-              window.clearInterval(intervalRef.current);
-              intervalRef.current = null;
-            }
-            return prev;
-          }
-          return prev + 1;
-        });
-      }, 3200);
-    }
   };
 
   const handleCycleConceptStatus = (conceptId: string) => {
@@ -180,25 +97,14 @@ export function InteractiveStudioHero({
     return interactivePct > 0 ? interactivePct : activeChapter.bestMastery;
   })();
 
-  const progressPct =
-    sentences.length > 1
-      ? Math.round(((activeSentenceIdx + 1) / sentences.length) * 100)
-      : 100;
-
   // Giant edge-to-edge square-pixel display text shifts dynamically with sandbox mode
   const giantDisplay =
     tab === 'concepts'
       ? `${String(chapters.length).padStart(2, '0')}/${String(dueCardsCount).padStart(2, '0')}`
-      : tab === 'audio'
-      ? `10:${String(sentences.length).padStart(2, '0')}`
       : `${String(liveConfidencePct).padStart(2, '0')}%`;
 
   const giantCaption =
-    tab === 'concepts'
-      ? '(Chapters / Due cards)'
-      : tab === 'audio'
-      ? '(Indian langs : Sentences)'
-      : '(Live mastery recall)';
+    tab === 'concepts' ? '(Chapters / Due cards)' : '(Live mastery recall)';
 
   return (
     <>
@@ -397,7 +303,6 @@ export function InteractiveStudioHero({
                 {(
                   [
                     { id: 'concepts', label: 'Concept Map', icon: Network },
-                    { id: 'audio', label: 'Audio Brief', icon: Headphones },
                     { id: 'quiz', label: 'Quick Card', icon: Sparkles },
                   ] as const
                 ).map((item) => {
@@ -409,10 +314,7 @@ export function InteractiveStudioHero({
                       type="button"
                       role="tab"
                       aria-selected={active}
-                      onClick={() => {
-                        stopKaraoke();
-                        setTab(item.id);
-                      }}
+                      onClick={() => setTab(item.id)}
                       className={`inline-flex items-center gap-1.5 border border-ink px-3 py-1.5 font-mono text-[11px] font-semibold uppercase whitespace-nowrap cursor-pointer transition-colors ${
                         active
                           ? 'bg-ink text-poster'
@@ -441,104 +343,6 @@ export function InteractiveStudioHero({
                   onCycleStatus={handleCycleConceptStatus}
                   onJumpToDojo={() => onOpenDojo(activeChapter.id)}
                 />
-              )}
-
-              {tab === 'audio' && (
-                <div className="border border-ink bg-surface p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={handleToggleAudioPreview}
-                        aria-label={isPlaying ? 'Pause preview audio' : 'Play preview audio'}
-                        className="poster-btn-vermilion flex h-11 w-11 items-center justify-center shrink-0 cursor-pointer"
-                      >
-                        {isPlaying ? (
-                          <Pause className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                          <Play className="h-4 w-4 translate-x-[1px]" aria-hidden="true" />
-                        )}
-                      </button>
-                      <div>
-                        <p className="text-sm font-bold text-ink">
-                          {activeChapter.chapterTitle}
-                        </p>
-                        <p className="font-mono text-[11px] text-ink-muted">
-                          Click any sentence to jump audio cue
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      {availableLangs.map((code) => {
-                        const label =
-                          SUPPORTED_LANGUAGES.find((l) => l.code === code)?.label ?? code;
-                        return (
-                          <button
-                            key={code}
-                            type="button"
-                            onClick={() => {
-                              stopKaraoke();
-                              setAudioLang(code);
-                              setActiveSentenceIdx(0);
-                            }}
-                            className={`border border-ink px-2.5 py-1 font-mono text-[11px] font-semibold uppercase cursor-pointer transition-colors ${
-                              resolvedLang === code
-                                ? 'bg-ink text-poster'
-                                : 'bg-bone text-ink hover:bg-poster'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Stark linear progress bar */}
-                  <div className="flex items-center gap-3">
-                    <div className="h-2.5 flex-1 border border-ink bg-bone">
-                      <div
-                        className="h-full bg-vermilion transition-all duration-300"
-                        style={{ width: `${progressPct}%` }}
-                      />
-                    </div>
-                    <div className="flex h-4 items-end gap-0.5" aria-hidden="true">
-                      {[0, 120, 240, 90, 180].map((delay, i) => (
-                        <span
-                          key={i}
-                          className={`w-1 bg-ink ${
-                            isPlaying ? 'audio-wave-bar h-4' : 'h-1.5 opacity-35'
-                          }`}
-                          style={isPlaying ? { animationDelay: `${delay}ms` } : undefined}
-                        />
-                      ))}
-                    </div>
-                    <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
-                      {activeSentenceIdx + 1}/{Math.max(1, sentences.length)}
-                    </span>
-                  </div>
-
-                  <div className="max-h-[210px] divide-y divide-ink/20 overflow-y-auto border border-ink bg-bone">
-                    {sentences.map((sentence, idx) => {
-                      const active = idx === activeSentenceIdx;
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setActiveSentenceIdx(idx)}
-                          className={`block w-full border-l-4 px-3.5 py-2.5 text-left text-sm leading-relaxed transition-all duration-150 cursor-pointer ${
-                            active
-                              ? 'border-l-vermilion bg-poster pl-5 font-semibold text-ink'
-                              : 'border-l-transparent text-ink-muted hover:bg-surface hover:pl-4 hover:text-ink'
-                          }`}
-                        >
-                          {sentence}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
               )}
 
               {tab === 'quiz' && activeQuizCard && (

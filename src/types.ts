@@ -37,11 +37,18 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
 
 export type ReviewRating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
 
+export interface TranslatedConcept {
+  id: string;
+  term: string;
+  explanation: string;
+}
+
 export interface ChapterTranslation {
   summary: string;
   audioScript: string;
   takeaways: string[];
   feynmanPrompt: string;
+  concepts?: TranslatedConcept[];
   engine: 'seed' | 'sarvam-105b' | 'mayura-translate' | 'offline-local';
   updatedAt: number;
 }

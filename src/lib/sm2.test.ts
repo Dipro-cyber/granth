@@ -6,6 +6,7 @@ import {
   computeStudyStreak,
   createInitialFlashcard,
   getDueCards,
+  previewIntervals,
   reviewCard,
 } from './sm2';
 
@@ -84,3 +85,22 @@ test('computeCardMasteryPct and computeStudyStreak calculate accurately', () => 
   const streak = computeStudyStreak([now, now - DAY_MS, now - 2 * DAY_MS, now - 4 * DAY_MS], now);
   assert.equal(streak, 3);
 });
+
+test('previewIntervals produces four distinct intervals for a new card', () => {
+  const card = createInitialFlashcard({
+    id: 'new1',
+    chapterId: 'ch1',
+    front: 'Q',
+    back: 'A',
+    conceptTerm: 'Compounding',
+    now: 1_700_000_000_000,
+  });
+  const preview = previewIntervals(card, 1_700_000_000_000);
+  assert.deepEqual(preview, {
+    1: '10 min',
+    2: '12 hrs',
+    3: '1 day',
+    4: '4 days',
+  });
+});
+

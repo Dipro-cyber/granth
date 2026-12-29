@@ -1,8 +1,15 @@
-import { CheckCircle2, RotateCw, Volume2 } from 'lucide-react';
+import { CheckCircle2, Languages, Loader2, RotateCw, Volume2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { speakWithBrowserTTS, stopBrowserTTS } from '../lib/audioService';
+import { evaluateCardAnswer, type CardAnswerEvaluation } from '../lib/cardRecall';
 import { getDueCards, previewIntervals } from '../lib/sm2';
-import type { Chapter, Flashcard, ReviewRating } from '../types';
+import {
+  SUPPORTED_LANGUAGES,
+  type Chapter,
+  type Flashcard,
+  type LanguageCode,
+  type ReviewRating,
+} from '../types';
 import { KineticPixelGlyphs } from './KineticPixelGlyphs';
 import { KineticMarquee } from './KineticPrimitives';
 
@@ -15,6 +22,93 @@ interface FlashcardsViewProps {
   onBackLibrary: () => void;
 }
 
+interface TranslatedPair {
+  front: string;
+  back: string;
+}
+
+const CARD_LANG_STORAGE_KEY = 'granth_flashcards_lang';
+const CARD_CACHE_STORAGE_KEY = 'granth_card_translations_v3';
+
+function loadTranslationCache(): Record<string, TranslatedPair> {
+  try {
+    window.localStorage.removeItem('granth_card_translations_v1');
+    window.localStorage.removeItem('granth_card_translations_v2');
+    const raw = window.localStorage.getItem(CARD_CACHE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const cleaned: Record<string, TranslatedPair> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, TranslatedPair>)) {
+      if (!v || typeof v.front !== 'string' || typeof v.back !== 'string') continue;
+      if (/^(?:QUESTION|ANSWER)\s*:/i.test(v.front) || /^(?:QUESTION|ANSWER)\s*:/i.test(v.back)) {
+        continue;
+      }
+      cleaned[k] = v;
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+}
+
+function saveTranslationCache(cache: Record<string, TranslatedPair>): void {
+  try {
+    window.localStorage.setItem(CARD_CACHE_STORAGE_KEY, JSON.stringify(cache));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function loadSavedLang(): LanguageCode {
+  try {
+    const saved = window.localStorage.getItem(CARD_LANG_STORAGE_KEY);
+    if (saved && SUPPORTED_LANGUAGES.some((l) => l.code === saved)) {
+      return saved as LanguageCode;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'en-IN';
+}
+
+const RATING_META: ReadonlyArray<{
+  rating: ReviewRating;
+  label: string;
+  sublabel: string;
+  keyHint: string;
+  tone: string;
+}> = [
+  {
+    rating: 1,
+    label: 'Again',
+    sublabel: 'Forgot it',
+    keyHint: '1',
+    tone: 'bg-surface hover:bg-crimson hover:text-white text-crimson',
+  },
+  {
+    rating: 2,
+    label: 'Hard',
+    sublabel: 'Struggled',
+    keyHint: '2',
+    tone: 'bg-surface hover:bg-poster text-amber-warm',
+  },
+  {
+    rating: 3,
+    label: 'Good',
+    sublabel: 'Got it',
+    keyHint: '3',
+    tone: 'bg-surface hover:bg-sage hover:text-white text-sage',
+  },
+  {
+    rating: 4,
+    label: 'Easy',
+    sublabel: 'Too easy',
+    keyHint: '4',
+    tone: 'bg-surface hover:bg-ink hover:text-poster text-cobalt',
+  },
+];
+
 export function FlashcardsView({
   chapters,
   flashcards,
@@ -24,8 +118,16 @@ export function FlashcardsView({
   onBackLibrary,
 }: FlashcardsViewProps) {
   const [filterChapterId, setFilterChapterId] = useState<string>(initialChapterId || 'all');
+  const [selectedLang, setSelectedLang] = useState<LanguageCode>(() => loadSavedLang());
   const [isFlipped, setIsFlipped] = useState(false);
   const [reviewedInSession, setReviewedInSession] = useState(0);
+  const [userAnswer, setUserAnswer] = useState('');
+  const [evaluation, setEvaluation] = useState<CardAnswerEvaluation | null>(null);
+  const [translationCache, setTranslationCache] = useState<Record<string, TranslatedPair>>(() =>
+    loadTranslationCache()
+  );
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translationError, setTranslationError] = useState('');
 
   const dueCards = useMemo(
     () => getDueCards(flashcards, filterChapterId === 'all' ? undefined : filterChapterId),
@@ -34,7 +136,7 @@ export function FlashcardsView({
 
   const totalSessionCards = reviewedInSession + dueCards.length;
   const sessionProgressPct =
-    totalSessionCards > 0 ? Math.round((reviewedInSession / totalSessionCards) * 100) : 100;
+    totalSessionCards > 0 ? Math.round((reviewedInSession / totalSessionCards) * 100) : 0;
 
   const currentCard = dueCards[0];
   const currentChapter = currentCard
@@ -42,11 +144,96 @@ export function FlashcardsView({
     : undefined;
   const intervals = currentCard ? previewIntervals(currentCard) : null;
 
+  const cacheKey = currentCard ? `${currentCard.id}:${selectedLang}` : '';
+  const needsTranslation = Boolean(currentCard && selectedLang !== currentCard.language);
+  const cachedPair = cacheKey && needsTranslation ? translationCache[cacheKey] : undefined;
+
+  const activeFront = cachedPair?.front ?? currentCard?.front ?? '';
+  const activeBack = cachedPair?.back ?? currentCard?.back ?? '';
+  const activeSpeechLang: LanguageCode = cachedPair ? selectedLang : (currentCard?.language ?? 'en-IN');
+
+  const handleLanguageChange = (nextLang: LanguageCode) => {
+    stopBrowserTTS();
+    setSelectedLang(nextLang);
+    setTranslationError('');
+    setEvaluation(null);
+    try {
+      window.localStorage.setItem(CARD_LANG_STORAGE_KEY, nextLang);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    if (!currentCard || !needsTranslation || cachedPair) {
+      setIsTranslating(false);
+      setTranslationError('');
+      return;
+    }
+
+    let cancelled = false;
+    setIsTranslating(true);
+    setTranslationError('');
+
+    void (async () => {
+      try {
+        const res = await fetch('/api/flashcards/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceLang: currentCard.language,
+            targetLang: selectedLang,
+            front: currentCard.front,
+            back: currentCard.back,
+          }),
+        });
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+          if (!cancelled) {
+            setTranslationError(errData?.error || 'Could not translate this card right now.');
+          }
+          return;
+        }
+        const data = (await res.json()) as { front?: string; back?: string };
+        if (!data.front || !data.back || cancelled) return;
+
+        setTranslationCache((prev) => {
+          const next = { ...prev, [cacheKey]: { front: data.front!, back: data.back! } };
+          saveTranslationCache(next);
+          return next;
+        });
+      } catch {
+        if (!cancelled) {
+          setTranslationError('Offline — showing original card text until back online.');
+        }
+      } finally {
+        if (!cancelled) setIsTranslating(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentCard, needsTranslation, cachedPair, selectedLang, cacheKey]);
+
+  const handleReveal = useCallback(() => {
+    if (!currentCard) return;
+    if (userAnswer.trim()) {
+      setEvaluation(evaluateCardAnswer(userAnswer, activeBack));
+    } else {
+      setEvaluation(null);
+    }
+    setIsFlipped(true);
+  }, [currentCard, userAnswer, activeBack]);
+
   const handleRate = useCallback(
     (rating: ReviewRating) => {
       if (!currentCard) return;
       stopBrowserTTS();
       setIsFlipped(false);
+      setUserAnswer('');
+      setEvaluation(null);
+      setTranslationError('');
       setReviewedInSession((c) => c + 1);
       onRateCard(currentCard.id, rating);
     },
@@ -61,33 +248,39 @@ export function FlashcardsView({
 
       if (e.code === 'Space') {
         e.preventDefault();
-        setIsFlipped((f) => !f);
+        if (!isFlipped) {
+          handleReveal();
+        } else {
+          setIsFlipped(false);
+        }
       } else if (isFlipped && ['1', '2', '3', '4'].includes(e.key)) {
         handleRate(Number(e.key) as ReviewRating);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentCard, isFlipped, handleRate]);
+  }, [currentCard, isFlipped, handleReveal, handleRate]);
+
+  const selectedLangMeta = SUPPORTED_LANGUAGES.find((l) => l.code === selectedLang);
 
   return (
     <div className="kinetic-enter">
       <div className="border-b border-ink bg-poster">
-        <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-7 sm:flex-row sm:items-end sm:justify-between sm:px-6">
-          <div>
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              (SM-2 Spaced Repetition · Offline Ready)
-            </p>
-            <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold tracking-tight text-ink">
-              Active Recall Deck
-            </h1>
-            <p className="mt-1.5 font-mono text-xs text-ink">
-              [SPACE] flip · [1–4] rate & reschedule
-            </p>
-          </div>
+        <div className="mx-auto max-w-4xl px-4 py-5 sm:px-6 sm:py-6">
+          <div className="flex items-end justify-between gap-4">
+            <div className="min-w-0">
+              <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                (SM-2 Spaced Repetition · Offline Ready)
+              </p>
+              <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold tracking-tight text-ink">
+                Active Recall Deck
+              </h1>
+              <p className="mt-1.5 font-mono text-xs text-ink">
+                Recall from memory → flip to compare → rate to schedule your next review.
+              </p>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-4 shrink-0">
-            <div className="hidden w-24 sm:block">
+            <div className="hidden w-24 shrink-0 sm:block">
               <KineticPixelGlyphs
                 text={String(dueCards.length).padStart(2, '0')}
                 motionEnabled={motionEnabled}
@@ -95,6 +288,31 @@ export function FlashcardsView({
                 caption="Cards due"
               />
             </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-ink/20 pt-3.5">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="card-lang-select"
+                className="inline-flex items-center gap-1 font-mono text-xs font-bold uppercase text-ink"
+              >
+                <Languages className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Lang</span>
+              </label>
+              <select
+                id="card-lang-select"
+                value={selectedLang}
+                onChange={(e) => handleLanguageChange(e.target.value as LanguageCode)}
+                className="border border-ink bg-surface px-2.5 py-1.5 font-mono text-xs font-semibold text-ink"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.label} ({lang.nativeLabel})
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="flex items-center gap-2">
               <label htmlFor="deck-filter" className="font-mono text-xs font-bold uppercase text-ink">
                 Book
@@ -105,9 +323,11 @@ export function FlashcardsView({
                 onChange={(e) => {
                   setFilterChapterId(e.target.value);
                   setIsFlipped(false);
+                  setUserAnswer('');
+                  setEvaluation(null);
                   setReviewedInSession(0);
                 }}
-                className="border border-ink bg-surface px-3 py-1.5 font-mono text-xs font-semibold text-ink"
+                className="border border-ink bg-surface px-2.5 py-1.5 font-mono text-xs font-semibold text-ink"
               >
                 <option value="all">All due ({getDueCards(flashcards).length})</option>
                 {chapters.map((ch) => (
@@ -124,16 +344,23 @@ export function FlashcardsView({
       <KineticMarquee
         direction="right"
         variant="ink"
-        items={['SM-2 SPACED REPETITION', 'SPACE TO FLIP', '1 AGAIN', '2 HARD', '3 GOOD', '4 EASY', 'OFFLINE READY']}
+        items={['ACTIVE RECALL', 'TYPE OR SELF-TEST', '1 AGAIN', '2 HARD', '3 GOOD', '4 EASY', '12 LANGUAGES']}
       />
 
-      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
         {totalSessionCards > 0 && (
           <div className="mb-6 flex items-center gap-3">
-            <div className="h-3 flex-1 border border-ink bg-surface">
+            <div
+              role="progressbar"
+              aria-label="Session progress"
+              aria-valuemin={0}
+              aria-valuemax={totalSessionCards}
+              aria-valuenow={reviewedInSession}
+              className="h-3 flex-1 overflow-hidden border border-ink bg-surface"
+            >
               <div
                 className="h-full bg-sage transition-all duration-300"
-                style={{ width: `${Math.max(dueCards.length > 0 ? 4 : 100, sessionProgressPct)}%` }}
+                style={{ width: `${sessionProgressPct}%` }}
               />
             </div>
             <span className="font-mono text-xs font-semibold text-ink tabular-nums whitespace-nowrap">
@@ -160,12 +387,32 @@ export function FlashcardsView({
           </div>
         ) : (
           <div>
-            <div className="mb-3 flex items-center justify-between font-mono text-xs uppercase text-ink-muted">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 font-mono text-xs uppercase text-ink-muted">
               <span className="truncate pr-3">
                 {currentChapter?.bookTitle} · {currentCard.conceptTerm}
               </span>
-              <span className="tabular-nums shrink-0">{dueCards.length} due</span>
+              <span className="flex items-center gap-2 shrink-0">
+                {isTranslating && (
+                  <span className="inline-flex items-center gap-1 text-vermilion">
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    Translating…
+                  </span>
+                )}
+                {!isTranslating && needsTranslation && cachedPair && (
+                  <span className="text-ink">{selectedLangMeta?.label}</span>
+                )}
+                <span className="tabular-nums">{dueCards.length} due</span>
+              </span>
             </div>
+
+            {translationError && (
+              <p
+                role="status"
+                className="mb-3 border border-crimson/50 bg-surface px-3 py-2 font-mono text-[11px] text-crimson"
+              >
+                {translationError}
+              </p>
+            )}
 
             {/* Flat offset brutalist stack behind 3D flip card */}
             <div className="relative pt-1 pb-5 pr-2">
@@ -187,23 +434,23 @@ export function FlashcardsView({
                 className={`perspective-1200 relative z-10 ${motionEnabled ? 'card-deal-in' : ''}`}
               >
                 <div
-                  className={`transform-style-3d relative min-h-[300px] w-full ${
+                  className={`transform-style-3d grid w-full ${
                     isFlipped ? 'rotate-y-180' : ''
                   }`}
                 >
                   {/* Front */}
-                  <div className="backface-hidden swiss-grid-bg flex min-h-[300px] w-full flex-col justify-between border border-ink bg-surface p-7 sm:p-9">
-                    <div className="flex items-center justify-between">
+                  <div className="backface-hidden swiss-grid-bg col-start-1 row-start-1 flex min-h-[340px] w-full flex-col justify-between gap-5 border border-ink bg-surface p-6 sm:p-9">
+                    <div className="flex items-center justify-between gap-3">
                       <span className="font-mono text-xs font-bold uppercase text-vermilion">
-                        (Question)
+                        (Question{cachedPair ? ` · ${selectedLangMeta?.label}` : ''})
                       </span>
                       <button
                         type="button"
                         aria-label="Read question aloud"
                         onClick={() =>
                           speakWithBrowserTTS({
-                            text: currentCard.front,
-                            language: currentCard.language,
+                            text: activeFront,
+                            language: activeSpeechLang,
                             rate: 1.0,
                           })
                         }
@@ -213,33 +460,58 @@ export function FlashcardsView({
                       </button>
                     </div>
 
-                    <p className="my-6 text-center font-display text-2xl sm:text-3xl font-bold leading-snug text-ink">
-                      {currentCard.front}
+                    <p className="text-center font-display text-2xl sm:text-3xl font-bold leading-snug text-ink">
+                      {activeFront}
                     </p>
 
-                    <button
-                      type="button"
-                      onClick={() => setIsFlipped(true)}
-                      className="poster-btn-ink inline-flex items-center justify-center gap-2 self-center px-6 py-2.5 font-mono text-xs uppercase cursor-pointer"
-                    >
-                      <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Show answer</span>
-                    </button>
+                    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+                      <label htmlFor="card-recall-input" className="sr-only">
+                        Your answer
+                      </label>
+                      <input
+                        id="card-recall-input"
+                        type="text"
+                        value={userAnswer}
+                        onChange={(e) => setUserAnswer(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleReveal();
+                          }
+                        }}
+                        placeholder="Type your answer from memory (optional)…"
+                        className="w-full border border-ink bg-bone px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:bg-surface focus:outline-2 focus:outline-ink"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-center gap-3">
+                        <button
+                          type="button"
+                          onClick={handleReveal}
+                          className="poster-btn-ink inline-flex items-center justify-center gap-2 px-6 py-2.5 font-mono text-xs uppercase cursor-pointer"
+                        >
+                          <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{userAnswer.trim() ? 'Check & flip' : 'Show answer'}</span>
+                        </button>
+                      </div>
+                      <p className="text-center font-mono text-[10px] uppercase tracking-wide text-ink-muted">
+                        Press Enter to check · Space to flip
+                      </p>
+                    </div>
                   </div>
 
                   {/* Back */}
-                  <div className="backface-hidden rotate-y-180 absolute inset-0 flex min-h-[300px] w-full flex-col justify-between border border-ink bg-poster p-7 sm:p-9">
-                    <div className="flex items-center justify-between">
+                  <div className="backface-hidden rotate-y-180 col-start-1 row-start-1 flex min-h-[340px] w-full flex-col justify-between gap-5 border border-ink bg-poster p-6 sm:p-9">
+                    <div className="flex items-center justify-between gap-3">
                       <span className="font-mono text-xs font-bold uppercase text-ink">
-                        (Answer)
+                        (Answer{cachedPair ? ` · ${selectedLangMeta?.label}` : ''})
                       </span>
                       <button
                         type="button"
                         aria-label="Read answer aloud"
                         onClick={() =>
                           speakWithBrowserTTS({
-                            text: currentCard.back,
-                            language: currentCard.language,
+                            text: activeBack,
+                            language: activeSpeechLang,
                             rate: 1.0,
                           })
                         }
@@ -249,9 +521,41 @@ export function FlashcardsView({
                       </button>
                     </div>
 
-                    <p className="my-6 text-center text-lg font-semibold leading-relaxed text-ink">
-                      {currentCard.back}
-                    </p>
+                    <div className="my-auto flex flex-col gap-4">
+                      {userAnswer.trim() && evaluation && (
+                        <div className="border border-ink bg-surface p-3.5 text-left">
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] font-bold uppercase">
+                            <span className="text-ink-muted">Your answer</span>
+                            <span
+                              className={
+                                evaluation.verdict === 'strong'
+                                  ? 'text-sage'
+                                  : evaluation.verdict === 'partial'
+                                  ? 'text-amber-warm'
+                                  : 'text-crimson'
+                              }
+                            >
+                              {evaluation.label} · {evaluation.scorePct}%
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-sm text-ink">{userAnswer.trim()}</p>
+                          {evaluation.missedTerms.length > 0 && evaluation.verdict !== 'strong' && (
+                            <p className="mt-2 font-mono text-[10px] text-ink-muted">
+                              Missing keywords: {evaluation.missedTerms.join(', ')}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="text-center">
+                        <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                          Book answer
+                        </p>
+                        <p className="mt-1 text-lg font-semibold leading-relaxed text-ink">
+                          {activeBack}
+                        </p>
+                      </div>
+                    </div>
 
                     <button
                       type="button"
@@ -266,27 +570,39 @@ export function FlashcardsView({
             </div>
 
             {isFlipped && intervals && (
-              <div className="mt-5 grid grid-cols-2 gap-0 border-l border-t border-ink sm:grid-cols-4">
-                {(
-                  [
-                    { rating: 1 as ReviewRating, label: 'Again', keyHint: '1', tone: 'bg-surface hover:bg-crimson hover:text-white text-crimson' },
-                    { rating: 2 as ReviewRating, label: 'Hard', keyHint: '2', tone: 'bg-surface hover:bg-poster text-amber-warm' },
-                    { rating: 3 as ReviewRating, label: 'Good', keyHint: '3', tone: 'bg-surface hover:bg-sage hover:text-white text-sage' },
-                    { rating: 4 as ReviewRating, label: 'Easy', keyHint: '4', tone: 'bg-surface hover:bg-ink hover:text-poster text-cobalt' },
-                  ] as const
-                ).map((btn) => (
-                  <button
-                    key={btn.rating}
-                    type="button"
-                    onClick={() => handleRate(btn.rating)}
-                    className={`flex flex-col items-center border-b border-r border-ink px-4 py-3.5 text-center transition-colors cursor-pointer ${btn.tone}`}
-                  >
-                    <span className="font-mono text-xs font-bold uppercase">{btn.label}</span>
-                    <span className="mt-0.5 font-mono text-[11px] tabular-nums opacity-85">
-                      {intervals[btn.rating]} [{btn.keyHint}]
-                    </span>
-                  </button>
-                ))}
+              <div className="mt-4">
+                <p className="mb-2 text-center font-mono text-[11px] text-ink-muted">
+                  How well did you remember? Picking a button schedules when you see this card next
+                  {evaluation
+                    ? ` · Suggested: ${
+                        RATING_META.find((m) => m.rating === evaluation.suggestedRating)?.label
+                      }`
+                    : '.'}
+                </p>
+                <div className="grid grid-cols-2 gap-0 border-l border-t border-ink sm:grid-cols-4">
+                  {RATING_META.map((btn) => {
+                    const isSuggested = evaluation?.suggestedRating === btn.rating;
+                    return (
+                      <button
+                        key={btn.rating}
+                        type="button"
+                        onClick={() => handleRate(btn.rating)}
+                        className={`relative flex flex-col items-center border-b border-r border-ink px-4 py-3.5 text-center transition-colors cursor-pointer ${btn.tone} ${
+                          isSuggested ? 'outline-2 -outline-offset-2 outline-ink' : ''
+                        }`}
+                      >
+                        <span className="font-mono text-xs font-bold uppercase">
+                          {btn.label}
+                          {isSuggested ? ' · ★' : ''}
+                        </span>
+                        <span className="mt-0.5 text-[11px] opacity-85">{btn.sublabel}</span>
+                        <span className="mt-0.5 font-mono text-[10px] tabular-nums opacity-75">
+                          Next: {intervals[btn.rating]} [{btn.keyHint}]
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
