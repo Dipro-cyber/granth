@@ -16,6 +16,7 @@ import {
   InteractiveConceptGraph,
   type ConceptStatus,
 } from './InteractiveConceptGraph';
+import { InteractiveTeaserStrip } from './InteractiveTeaserStrip';
 import { KineticPixelGlyphs } from './KineticPixelGlyphs';
 import { KineticMarquee, KineticReveal, PixelScrambleText } from './KineticPrimitives';
 import { LiveRecallRing } from './LiveRecallRing';
@@ -305,6 +306,12 @@ export function InteractiveStudioHero({
           'SARVAM PRISM',
           'INDUS COWORK',
         ]}
+      />
+
+      {/* BAND 1.5: PARAKH-STYLE 3-STEP INTERACTIVE TEASER (No sign-in, instant AHA) */}
+      <InteractiveTeaserStrip
+        onOpenDojo={() => onOpenDojo(activeChapter.id)}
+        onGoIngest={onGoIngest}
       />
 
       {/* BAND 2: FULL-BLEED COLOR FLIP — BONE PAPER INTERACTIVE WORKBENCH */}

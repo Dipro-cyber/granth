@@ -8,7 +8,7 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildChapterPackLocally } from '../lib/offlineRubric';
 import { createInitialFlashcard } from '../lib/sm2';
 import type { Chapter, Flashcard, LanguageCode } from '../types';
@@ -38,7 +38,46 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
   const [isParsing, setIsParsing] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [previewCardIdx, setPreviewCardIdx] = useState(0);
+  const [translatedPreview, setTranslatedPreview] = useState<{
+    key: string;
+    summary: string;
+    cardFront: string;
+    cardBack: string;
+    engine: string;
+  } | null>(null);
+  const [isTranslatingPreview, setIsTranslatingPreview] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const autoFilledRef = useRef<{ bookTitle: string; author: string; chapterTitle: string }>({
+    bookTitle: '',
+    author: '',
+    chapterTitle: '',
+  });
+
+  const applyAutoFilledFields = (next: {
+    bookTitle?: string;
+    author?: string;
+    chapterTitle?: string;
+  }) => {
+    const prev = autoFilledRef.current;
+
+    if (!bookTitle || bookTitle === prev.bookTitle) {
+      const value = next.bookTitle ?? '';
+      setBookTitle(value);
+      prev.bookTitle = value;
+    }
+
+    if (!author || author === prev.author) {
+      const value = next.author ?? '';
+      setAuthor(value);
+      prev.author = value;
+    }
+
+    if (!chapterTitle || chapterTitle === prev.chapterTitle) {
+      const value = next.chapterTitle ?? '';
+      setChapterTitle(value);
+      prev.chapterTitle = value;
+    }
+  };
 
   const livePreview = useMemo(() => {
     if (sourceText.trim().length < 30) return null;
@@ -64,9 +103,13 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
         const text = await file.text();
         setSourceText(text.slice(0, 12000));
         setSourceKind('file');
-        if (!chapterTitle) {
-          setChapterTitle(file.name.replace(/\.(txt|md)$/i, '').replace(/[-_]/g, ' '));
-        }
+        const derivedTitle = file.name.replace(/\.(txt|md)$/i, '').replace(/[-_]/g, ' ').trim();
+        const byMatch = derivedTitle.replace(/^\d+\s+/, '').match(/^(.+?)\s+by\s+(.+)$/i);
+        applyAutoFilledFields({
+          bookTitle: byMatch ? byMatch[1].trim() : derivedTitle,
+          author: byMatch ? byMatch[2].trim() : '',
+          chapterTitle: derivedTitle,
+        });
         setFileStatus(`Loaded text from ${file.name}.`);
         return;
       }
@@ -100,7 +143,13 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
           base64Data,
         }),
       });
-      const data = (await res.json()) as { text?: string; error?: string };
+      const data = (await res.json()) as {
+        text?: string;
+        error?: string;
+        pagesProcessed?: number;
+        bookTitle?: string;
+        author?: string;
+      };
       if (!res.ok || !data.text) {
         setError(data.error || 'Could not extract text from this file. You can paste it below.');
         setFileStatus('');
@@ -109,10 +158,14 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
 
       setSourceText(data.text.slice(0, 12000));
       setSourceKind('document-ai');
-      if (!chapterTitle) {
-        setChapterTitle(file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' '));
-      }
-      setFileStatus(`Parsed ${data.text.length} characters via Sarvam Document AI.`);
+      const derivedTitle = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ').trim();
+      applyAutoFilledFields({
+        bookTitle: data.bookTitle || derivedTitle,
+        author: data.author || '',
+        chapterTitle: derivedTitle,
+      });
+      const pageNote = data.pagesProcessed && data.pagesProcessed > 0 ? `${data.pagesProcessed} pages · ` : '';
+      setFileStatus(`Parsed ${pageNote}${data.text.length} characters via Sarvam Document AI.`);
     } catch {
       setError('Failed to read the selected file.');
       setFileStatus('');
@@ -240,6 +293,74 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
       ? livePreview.draftCards[previewCardIdx % livePreview.draftCards.length]
       : null;
 
+  const previewKey =
+    previewTranslation && previewCard
+      ? `${language}::${previewTranslation.summary}::${previewCard.front}::${previewCard.back}`
+      : previewTranslation
+        ? `${language}::${previewTranslation.summary}`
+        : '';
+
+  useEffect(() => {
+    if (!isOnline || language === 'en-IN' || !previewTranslation?.summary || !previewKey) {
+      setIsTranslatingPreview(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setIsTranslatingPreview(true);
+      try {
+        const res = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            sourceLang: 'en-IN',
+            targetLang: language,
+            summary: previewTranslation.summary,
+            audioScript: previewCard?.back || previewTranslation.summary,
+            feynmanPrompt: previewCard?.front || '',
+            takeaways: [],
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          engine?: string;
+          fallback?: boolean;
+          summary?: string;
+          audioScript?: string;
+          feynmanPrompt?: string;
+        };
+        if (!controller.signal.aborted && !data.fallback && data.summary) {
+          setTranslatedPreview({
+            key: previewKey,
+            summary: data.summary,
+            cardFront: data.feynmanPrompt || previewCard?.front || '',
+            cardBack: data.audioScript || previewCard?.back || '',
+            engine: data.engine || 'mayura-translate',
+          });
+        }
+      } catch {
+        // Ignore aborts / offline errors and keep local preview visible
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsTranslatingPreview(false);
+        }
+      }
+    }, 450);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isOnline, language, previewKey, previewTranslation?.summary, previewCard?.front, previewCard?.back]);
+
+  const activeTranslated =
+    language !== 'en-IN' && translatedPreview?.key === previewKey ? translatedPreview : null;
+  const displayedSummary = activeTranslated?.summary || previewTranslation?.summary;
+  const displayedCardFront = activeTranslated?.cardFront || previewCard?.front;
+  const displayedCardBack = activeTranslated?.cardBack || previewCard?.back;
+
   return (
     <div className="kinetic-enter">
       <div className="border-b border-ink bg-poster">
@@ -338,7 +459,10 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
                 id="book-title"
                 type="text"
                 value={bookTitle}
-                onChange={(e) => setBookTitle(e.target.value)}
+                onChange={(e) => {
+                  setBookTitle(e.target.value);
+                  autoFilledRef.current.bookTitle = '';
+                }}
                 placeholder="e.g., Deep Work"
                 className="mt-1.5 w-full border border-ink bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle"
               />
@@ -351,7 +475,10 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
                 id="book-author"
                 type="text"
                 value={author}
-                onChange={(e) => setAuthor(e.target.value)}
+                onChange={(e) => {
+                  setAuthor(e.target.value);
+                  autoFilledRef.current.author = '';
+                }}
                 placeholder="e.g., Cal Newport"
                 className="mt-1.5 w-full border border-ink bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle"
               />
@@ -367,7 +494,10 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
                 id="chapter-title"
                 type="text"
                 value={chapterTitle}
-                onChange={(e) => setChapterTitle(e.target.value)}
+                onChange={(e) => {
+                  setChapterTitle(e.target.value);
+                  autoFilledRef.current.chapterTitle = '';
+                }}
                 placeholder="e.g., Embrace Boredom"
                 className="mt-1.5 w-full border border-ink bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle"
               />
@@ -460,7 +590,15 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
           <div className="flex items-center justify-between gap-2 border-b border-ink pb-3.5">
             <div>
               <h2 className="font-mono text-xs font-bold uppercase text-ink">Live Pack Preview</h2>
-              <p className="text-xs text-ink-muted">Updates instantaneously as you edit</p>
+              <p className="text-xs text-ink-muted">
+                {isTranslatingPreview
+                  ? 'Translating preview via Mayura…'
+                  : activeTranslated
+                    ? 'Live preview translated via Sarvam Mayura'
+                    : language !== 'en-IN' && !isOnline
+                      ? 'Offline: local preview (translate online)'
+                      : 'Updates instantaneously as you edit'}
+              </p>
             </div>
             <span className="border border-ink bg-poster px-2.5 py-1 font-mono text-[11px] font-bold uppercase text-ink">
               {SUPPORTED_LANGUAGES.find((l) => l.code === language)?.label}
@@ -521,9 +659,17 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
               </div>
 
               <div className="border border-ink bg-bone p-3.5">
-                <p className="font-mono text-[10px] font-bold uppercase text-ink-muted">Draft Summary</p>
-                <p className="mt-1.5 line-clamp-4 text-xs leading-relaxed text-ink">
-                  {previewTranslation?.summary}
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono text-[10px] font-bold uppercase text-ink-muted">Draft Summary</p>
+                  {isTranslatingPreview && (
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-vermilion">
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      Translating
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 line-clamp-5 text-xs leading-relaxed text-ink">
+                  {displayedSummary}
                 </p>
               </div>
 
@@ -543,10 +689,10 @@ export function IngestView({ isOnline, motionEnabled = true, onChapterCreated, o
                     )}
                   </div>
                   <p className="mt-2 font-display text-base font-bold leading-snug text-ink">
-                    {previewCard.front}
+                    {displayedCardFront}
                   </p>
                   <p className="mt-2 border-t border-ink/20 pt-2 text-xs leading-relaxed text-ink-muted">
-                    {previewCard.back}
+                    {displayedCardBack}
                   </p>
                 </div>
               )}

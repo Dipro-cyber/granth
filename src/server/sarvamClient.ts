@@ -1,3 +1,4 @@
+import { extractBookMetadata, extractCleanDocumentText, type DocAiPage } from '../lib/documentCleanup';
 import { evaluateRecapOffline } from '../lib/offlineRubric';
 import type { DojoScoreResult, KeyConcept, LanguageCode } from '../types';
 
@@ -91,7 +92,8 @@ export async function summarizeWithSarvam105B(params: {
       body: JSON.stringify({
         model: 'sarvam-105b',
         temperature: 0.35,
-        max_tokens: 1400,
+        max_tokens: 6000,
+        reasoning_effort: 'low',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -106,7 +108,8 @@ export async function summarizeWithSarvam105B(params: {
     const raw = data.choices?.[0]?.message?.content?.trim();
     if (!raw) return null;
 
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    const unfenced = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const jsonMatch = unfenced.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return null;
     const parsed = JSON.parse(jsonMatch[0]);
     if (!parsed.summary || !Array.isArray(parsed.takeaways)) return null;
@@ -194,7 +197,7 @@ export async function synthesizeWithBulbul(params: {
       body: JSON.stringify({
         inputs: [params.text.slice(0, 1400)],
         target_language_code: targetLang,
-        speaker: params.speaker || 'anushka',
+        ...(params.speaker ? { speaker: params.speaker } : { speaker: 'ritu' }),
         pace: Math.min(1.6, Math.max(0.7, params.pace ?? 1.0)),
         model: 'bulbul:v3',
         enable_preprocessing: true,
@@ -243,31 +246,86 @@ export async function transcribeWithSaaras(params: {
 }
 
 /**
- * Document AI (sarvam-vision / doc-digitization) — Extract text from uploaded book page image or PDF.
+ * Document AI (/doc-ai/v1/job/parse) — Async parse of PDFs & book page images
+ * with status polling and reading-order text extraction.
  */
 export async function parseDocumentWithSarvamVision(params: {
   fileBuffer: Buffer;
   fileName: string;
   mimeType: string;
-}): Promise<{ text: string; engine: 'document-ai' } | null> {
+}): Promise<{
+  text: string;
+  engine: 'document-ai';
+  pagesProcessed?: number;
+  bookTitle?: string;
+  author?: string;
+} | null> {
   if (!isSarvamConfigured()) return null;
 
   try {
     const form = new FormData();
     const blob = new Blob([new Uint8Array(params.fileBuffer)], { type: params.mimeType || 'application/pdf' });
     form.append('file', blob, params.fileName || 'chapter.pdf');
-    form.append('model', 'sarvam-vision');
+    form.append('output_format', 'md');
+    form.append('digital_text', 'true');
 
-    const res = await fetch(`${getBaseUrl()}/doc-digitization/parse`, {
+    const startRes = await fetch(`${getBaseUrl()}/doc-ai/v1/job/parse`, {
       method: 'POST',
       headers: getAuthHeaders(),
       body: form,
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { text?: string; markdown?: string; content?: string };
-    const text = (data.text || data.markdown || data.content || '').trim();
-    if (!text) return null;
-    return { text, engine: 'document-ai' };
+    if (!startRes.ok) return null;
+
+    const startData = (await startRes.json()) as { job_id?: string };
+    const jobId = startData.job_id;
+    if (!jobId) return null;
+
+    let finalStatus = 'pending';
+    let pagesProcessed = 0;
+
+    // Poll up to ~40s (20 × 2s) for multi-page PDFs / scans
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 1200 : 2000));
+      const statusRes = await fetch(`${getBaseUrl()}/doc-ai/v1/job/${encodeURIComponent(jobId)}/status`, {
+        headers: getAuthHeaders(),
+      });
+      if (!statusRes.ok) continue;
+
+      const statusData = (await statusRes.json()) as {
+        status?: string;
+        usage?: { pages_succeeded?: number; pages_processed?: number };
+      };
+      finalStatus = statusData.status || finalStatus;
+      pagesProcessed = statusData.usage?.pages_succeeded ?? statusData.usage?.pages_processed ?? pagesProcessed;
+
+      if (finalStatus === 'completed' || finalStatus === 'partially_completed') break;
+      if (finalStatus === 'failed' || finalStatus === 'rejected') return null;
+    }
+
+    if (finalStatus !== 'completed' && finalStatus !== 'partially_completed') return null;
+
+    const resultsRes = await fetch(`${getBaseUrl()}/doc-ai/v1/job/${encodeURIComponent(jobId)}/results`, {
+      headers: getAuthHeaders(),
+    });
+    if (!resultsRes.ok) return null;
+
+    const resultsData = (await resultsRes.json()) as {
+      documents?: Array<{
+        pages?: DocAiPage[];
+      }>;
+    };
+
+    const allPages = (resultsData.documents ?? []).flatMap((doc) => doc.pages ?? []);
+    const cleaned = extractCleanDocumentText(allPages);
+    if (!cleaned.text) return null;
+    const meta = extractBookMetadata(allPages, params.fileName);
+    return {
+      text: cleaned.text,
+      engine: 'document-ai',
+      pagesProcessed: Math.max(pagesProcessed, cleaned.pagesProcessed),
+      ...(meta.bookTitle ? { bookTitle: meta.bookTitle } : {}),
+      ...(meta.author ? { author: meta.author } : {}),
+    };
   } catch {
     return null;
   }
@@ -447,7 +505,8 @@ export async function generateHintWithTokenFactory(params: {
       body: JSON.stringify({
         model: safeModel,
         temperature: 0.4,
-        max_tokens: 180,
+        max_tokens: 1200,
+        reasoning_effort: 'low',
         messages: [
           {
             role: 'system',
@@ -527,7 +586,6 @@ export async function submitContentStudioJob(params: {
         inputs: [params.text.slice(0, 1200)],
         target_language_code: toSarvamLangCode(params.language),
         model: 'bulbul:v4-flash',
-        speaker: 'anushka',
         enable_preprocessing: true,
       }),
     });
@@ -557,30 +615,53 @@ export async function fetchVoiceAgentConfig(params: {
   endpoint: string;
   languageCode: string;
   systemInstructions: string;
+  recentInteractionsCount?: number;
+  latestOutcome?: string;
   engine: 'voice-agents' | 'offline-samvaad';
 }> {
+  const orgId = (process.env.SARVAM_VOICE_AGENT_ORG_ID || '').trim();
+  const workspaceId = (process.env.SARVAM_VOICE_AGENT_WORKSPACE_ID || '').trim();
   const agentId = (process.env.SARVAM_VOICE_AGENT_ID || '').trim() || null;
+  const agentApiKey = (process.env.SARVAM_VOICE_AGENT_API_KEY || getApiKey()).trim();
   const languageCode = toSarvamLangCode(params.language);
+  const endpoint =
+    orgId && workspaceId && agentId
+      ? `https://apps.sarvam.ai/api/analytics/v1/${encodeURIComponent(orgId)}/${encodeURIComponent(workspaceId)}/${encodeURIComponent(agentId)}/interactions`
+      : 'https://apps.sarvam.ai/api/analytics/v1';
+
   const systemInstructions = [
     `You are Granth's Samvaad voice reading coach for "${params.chapterTitle}".`,
     `Conduct a concise 3-turn Socratic recall drill in ${languageCode}.`,
     `Anchor concepts to probe: ${params.concepts.map((c) => c.term).join(', ')}.`,
   ].join(' ');
 
-  if (isSarvamConfigured() && agentId) {
+  if (agentApiKey && orgId && workspaceId && agentId) {
     try {
-      const analyticsRes = await fetch(
-        `https://apps.sarvam.ai/api/analytics/v1/agents/${encodeURIComponent(agentId)}/summary`,
-        {
-          headers: { 'X-API-Key': getApiKey() },
-        }
-      );
+      const end = new Date().toISOString();
+      const start = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+      const url = `${endpoint}?start_datetime=${encodeURIComponent(start)}&end_datetime=${encodeURIComponent(end)}&limit=10&offset=0`;
+      const analyticsRes = await fetch(url, {
+        headers: { 'X-API-Key': agentApiKey },
+      });
       if (analyticsRes.ok) {
+        const data = (await analyticsRes.json()) as {
+          interactions?: Array<{ outcome?: string; drill_outcome?: string }>;
+          items?: Array<{ outcome?: string; drill_outcome?: string }>;
+          total?: number;
+        };
+        const list = Array.isArray(data.interactions)
+          ? data.interactions
+          : Array.isArray(data.items)
+          ? data.items
+          : [];
+        const latest = list[0];
         return {
           agentId,
-          endpoint: 'https://apps.sarvam.ai/api/analytics/v1',
+          endpoint,
           languageCode,
           systemInstructions,
+          recentInteractionsCount: typeof data.total === 'number' ? data.total : list.length,
+          latestOutcome: latest?.drill_outcome || latest?.outcome,
           engine: 'voice-agents',
         };
       }
@@ -591,7 +672,7 @@ export async function fetchVoiceAgentConfig(params: {
 
   return {
     agentId,
-    endpoint: 'https://apps.sarvam.ai/api/analytics/v1',
+    endpoint,
     languageCode,
     systemInstructions,
     engine: 'offline-samvaad',
