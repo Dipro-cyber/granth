@@ -12,7 +12,7 @@
 ![Stack](https://img.shields.io/badge/Stack-React_19_%C2%B7_Express_%C2%B7_TypeScript-0F766E?style=flat-square)
 ![Storage](https://img.shields.io/badge/Storage-IndexedDB_%2B_SM--2-44403C?style=flat-square)
 
-[**Live Demo**](https://ais-pre-2xozwl3duqiesgd6uj2qng-232895257624.asia-southeast1.run.app) · [**Features**](#-what-granth-does) · [**11/11 Sarvam Stack**](#-sarvam-ai-architecture-1111) · [**Local Setup**](#-local-setup) · [**Deploy**](#-deploying)
+[**Live Demo**](https://granth-1.ai.studio/) · [**Features**](#-what-granth-does) · [**11/11 Sarvam Stack**](#-sarvam-ai-architecture-1111) · [**Local Setup**](#-local-setup) · [**Deploy**](#-deploying)
 
 </div>
 
@@ -186,7 +186,7 @@ See `.env.example` for the full template. **Never commit real secret values.**
 
 ## Live Demo
 
-- **Web App:** https://ais-pre-2xozwl3duqiesgd6uj2qng-232895257624.asia-southeast1.run.app
+- **Web App:** https://granth-1.ai.studio/
 
 <div align="center">
   <sub>Built with React 19, Vite, Tailwind CSS, Express, TypeScript, IndexedDB, and 11/11 Sarvam AI products.</sub>
